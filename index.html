@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trà Sữa Tú Oanh - Đặt Món</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- POPUP CHÀO MỪNG KHI MỞ PHIÊN MỚI -->
+  <div id="welcomePopup" class="welcome-backdrop" role="dialog" aria-modal="true">
+    <div class="welcome-card">
+      <button type="button" id="closeWelcomeTop" class="close-welcome-btn" aria-label="Đóng">×</button>
+      <div class="welcome-badge">THƠM NGON MỖI NGÀY • PHA CHẾ TỪ TÂM</div>
+      <h1 class="welcome-title">Trà Sữa Tú Oanh xin chào!</h1>
+      <p class="welcome-sub">Chúc bạn chọn được ly nước ưng ý nhất hôm nay.</p>
+
+      <div class="welcome-phone-box">
+        Liên hệ đặt món / hỗ trợ:
+        <a href="tel:0333955323">0333.955.323</a>
+      </div>
+
+      <input
+        type="text"
+        id="welcomeCustomerName"
+        class="note-input"
+        style="margin-top: 0; margin-bottom: 12px;"
+        placeholder="Tên của bạn (tùy chọn, vd: Anh Minh / Chị Lan)"
+      />
+
+      <label class="dont-show-row">
+        <input type="checkbox" id="dontShowAgainCheck" />
+        <span>Không hiện lại thông báo này ở các lần sau</span>
+      </label>
+
+      <button type="button" id="startOrderBtn" class="primary-btn">Bắt đầu chọn món</button>
+    </div>
+  </div>
+
+  <!-- HEADER QUÁN -->
+  <header class="shop-header">
+    <div class="shop-top">
+      <div class="shop-name">Trà Sữa Tú Oanh</div>
+      <div id="tableBadge" class="table-pill">Bàn: Khách tại quán</div>
+    </div>
+    <div class="shop-meta">
+      <span>Thơm ngon mỗi ngày • Pha chế từ tâm</span>
+      <span>•</span>
+      <span>SĐT: <strong>0333.955.323</strong></span>
+      <span id="headerCustomerName" style="display: none;">• Khách: <strong></strong></span>
+    </div>
+  </header>
+
+  <!-- GIAO DIỆN 2 CỘT: DANH MỤC TRÁI - MÓN PHẢI -->
+  <main class="menu-layout">
+    <aside id="categorySidebar" class="cat-sidebar"></aside>
+    <section id="itemsPanel" class="items-panel"></section>
+  </main>
+
+  <!-- THANH GIỎ HÀNG DƯỚI CÙNG -->
+  <div class="cart-bar">
+    <div>
+      <div id="cartCountText" class="cart-summary-text">Chưa chọn món nào</div>
+      <div id="cartTotalText" class="cart-total-price">0đ</div>
+    </div>
+    <button type="button" id="openCartBtn" class="order-action-btn" disabled>Xem đơn & Đặt</button>
+  </div>
+
+  <!-- THÔNG BÁO CẢM ƠN KHI ĐÃ BÁO CHUYỂN KHOẢN VÀ BẤM X ĐÓNG -->
+  <div
+    id="thankYouToast"
+    role="status"
+    style="display: none; position: fixed; top: 18px; left: 50%; transform: translateX(-50%); width: calc(100% - 28px); max-width: 420px; background: #14532d; color: #ffffff; border: 2px solid #4ade80; border-radius: 14px; padding: 14px 16px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25); z-index: 10000; text-align: center; font-size: 15px; font-weight: 700; line-height: 1.45;"
+  >
+    Cảm ơn bạn đã ủng hộ quán ❤️❤️
+  </div>
+
+  <!-- MODAL XÁC NHẬN ĐƠN & CHỜ QUÁN DUYỆT MÓN -->
+  <div id="cartModal" class="modal-backdrop">
+    <div id="cartModalSheet" class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title">Đơn hàng của bạn</h2>
+        <button type="button" id="closeCartModal" class="modal-close">×</button>
+      </div>
+
+      <input
+        type="text"
+        id="customerNameInput"
+        class="note-input"
+        style="margin-top: 0; margin-bottom: 10px;"
+        placeholder="Tên khách hàng (vd: Anh Minh, Chị Lan...)"
+      />
+
+      <div id="cartItemsList"></div>
+      <input type="text" id="orderNoteInput" class="note-input" placeholder="Ghi chú thêm (ít đá, ít ngọt, giao nhanh...)" />
+
+      <button type="button" id="confirmOrderBtn" class="primary-btn">Gửi đơn để quán kiểm tra món</button>
+
+      <!-- HỘP TRẠNG THÁI CHỜ QUÁN XÁC NHẬN CÒN MÓN -->
+      <div
+        id="waitingShopBox"
+        style="display: none; margin-top: 14px; padding: 14px; border-radius: 12px; background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; font-size: 13.5px; line-height: 1.55;"
+      >
+        <div style="font-weight: 700; font-size: 15px; margin-bottom: 4px;">Đã gửi đơn — Đang chờ quán xác nhận món...</div>
+        <div>Quán đang kiểm tra nguyên liệu. Ngay khi quán xác nhận còn món, mã QR thanh toán sẽ tự hiện tại đây (không cần tải lại trang).</div>
+      </div>
+
+      <!-- HỘP BÁO HẾT MÓN -->
+      <div
+        id="outOfStockBox"
+        style="display: none; margin-top: 14px; padding: 14px; border-radius: 12px; background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; font-size: 13.5px; line-height: 1.55;"
+      >
+        <div style="font-weight: 700; font-size: 15px; margin-bottom: 4px;">Rất tiếc, món trong đơn hiện đang tạm hết!</div>
+        <div>Vui lòng đóng khung này để chọn món khác hoặc liên hệ quầy <strong>0333.955.323</strong> nhé.</div>
+      </div>
+
+      <!-- HỘP MÃ QR CHỈ HIỆN SAU KHI QUÁN XÁC NHẬN CÒN MÓN -->
+      <div id="qrResultBox" class="qr-box" style="display: none;">
+        <div style="font-weight: 700; color: #15803d; margin-bottom: 4px;">Quán đã xác nhận còn món!</div>
+        <div style="font-weight: 700; color: #1a1a1a;">Quét mã QR để thanh toán</div>
+        <img id="vietQrImage" alt="Mã QR chuyển khoản" style="width: 200px; max-width: 100%; height: auto; margin: 10px auto; display: block; border-radius: 10px;" />
+        <div id="qrInfoText" style="font-size: 13px; color: #444; line-height: 1.6; text-align: left;"></div>
+
+        <button
+          type="button"
+          id="paidConfirmBtn"
+          style="display: block; width: 100%; margin-top: 12px; padding: 12px 14px; border: none; border-radius: 10px; background: #16a34a; color: #ffffff; font-size: 15px; font-weight: 700; cursor: pointer;"
+        >
+          Tôi đã chuyển khoản
+        </button>
+
+        <div
+          id="paidStatusNote"
+          style="display: none; margin-top: 8px; font-size: 13px; font-weight: 700; color: #15803d; text-align: center;"
+        >
+          Đã báo chuyển khoản — Chờ quán xác nhận tiền & pha chế.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/menu-data.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script>
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyDD-Sd-s_T0L3C-b6s0vVe5sYn7os0-yJU",
+      authDomain: "hieule-debcd.firebaseapp.com",
+      projectId: "hieule-debcd",
+      storageBucket: "hieule-debcd.firebasestorage.app",
+      messagingSenderId: "818768759330",
+      appId: "1:818768759330:web:6cece13ca96a44ef15d87b",
+      measurementId: "G-B0SHJQ1XRD"
+    };
+
+    if (!firebase.apps.length) {
+      firebase.initializeApp(FIREBASE_CONFIG);
+    }
+    const db = firebase.firestore();
+
+    const BANK_CONFIG = {
+      bankName: "Agribank",
+      bankCode: "VBA",
+      accountNo: "5914205290445",
+      accountName: "PHAM THI TU OANH",
+      template: "compact2",
+      staticQrImage: ""
+    };
+
+    const FALLBACK_IMG = "data:image/svg+xml;utf8," + encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+        <rect width="120" height="120" rx="14" fill="#fff2ec"/>
+        <path d="M40 42h40l-5 48H45l-5-48z" fill="#ee4d2d" opacity="0.85"/>
+        <rect x="36" y="34" width="48" height="9" rx="4" fill="#d63b1c"/>
+      </svg>
+    `);
+
+    const NEVER_SHOW_KEY = "tuoanh_hide_welcome_forever";
+    const SESSION_SHOWN_KEY = "tuoanh_welcome_shown_session";
+    const CUSTOMER_NAME_KEY = "tuoanh_customer_name";
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const tableCode = urlParams.get("ban") || "Khách tại quán";
+    document.getElementById("tableBadge").textContent = "Bàn: " + tableCode;
+
+    const welcomePopup = document.getElementById("welcomePopup");
+    const dontShowCheck = document.getElementById("dontShowAgainCheck");
+    const welcomeCustomerInput = document.getElementById("welcomeCustomerName");
+    const modalCustomerInput = document.getElementById("customerNameInput");
+    const headerCustomerEl = document.getElementById("headerCustomerName");
+
+    function toPlainText(str = "") {
+      return str
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "D")
+        .replace(/[^a-zA-Z0-9\s-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function applyCustomerName(name) {
+      const cleanName = (name || "").trim();
+      if (cleanName) {
+        localStorage.setItem(CUSTOMER_NAME_KEY, cleanName);
+      } else {
+        localStorage.removeItem(CUSTOMER_NAME_KEY);
+      }
+
+      if (welcomeCustomerInput.value !== cleanName) {
+        welcomeCustomerInput.value = cleanName;
+      }
+      if (modalCustomerInput.value !== cleanName) {
+        modalCustomerInput.value = cleanName;
+      }
+
+      if (cleanName) {
+        headerCustomerEl.style.display = "inline";
+        headerCustomerEl.querySelector("strong").textContent = cleanName;
+      } else {
+        headerCustomerEl.style.display = "none";
+      }
+    }
+
+    applyCustomerName(localStorage.getItem(CUSTOMER_NAME_KEY) || "");
+
+    welcomeCustomerInput.addEventListener("input", (e) => {
+      applyCustomerName(e.target.value);
+    });
+
+    modalCustomerInput.addEventListener("input", (e) => {
+      applyCustomerName(e.target.value);
+    });
+
+    function initWelcomePopup() {
+      const hideForever = localStorage.getItem(NEVER_SHOW_KEY) === "1";
+      const shownInSession = sessionStorage.getItem(SESSION_SHOWN_KEY) === "1";
+      if (!hideForever && !shownInSession) {
+        welcomePopup.classList.add("show");
+      }
+    }
+
+    function closeWelcomePopup() {
+      applyCustomerName(welcomeCustomerInput.value);
+      if (dontShowCheck.checked) {
+        localStorage.setItem(NEVER_SHOW_KEY, "1");
+      }
+      sessionStorage.setItem(SESSION_SHOWN_KEY, "1");
+      welcomePopup.classList.remove("show");
+    }
+
+    document.getElementById("closeWelcomeTop").addEventListener("click", closeWelcomePopup);
+    document.getElementById("startOrderBtn").addEventListener("click", closeWelcomePopup);
+
+    const cart = {};
+    let currentOrderCode = null;
+    let hasReportedPaid = false;
+    let thankYouTimer = null;
+    let unsubscribeOrderWatch = null;
+    let isClickScrolling = false;
+    let clickScrollTimer = null;
+
+    function formatVND(num) {
+      return num.toLocaleString("vi-VN") + "đ";
+    }
+
+    function showThankYouMessage() {
+      const toast = document.getElementById("thankYouToast");
+      toast.style.display = "block";
+      clearTimeout(thankYouTimer);
+      thankYouTimer = setTimeout(() => {
+        toast.style.display = "none";
+      }, 6000);
+    }
+
+    function setActiveCategory(catId, syncSidebarScroll = false) {
+      const sidebar = document.getElementById("categorySidebar");
+      const btns = sidebar.querySelectorAll(".cat-btn");
+      btns.forEach(btn => {
+        const isMatch = btn.dataset.cat === catId;
+        btn.classList.toggle("active", isMatch);
+        if (isMatch && syncSidebarScroll) {
+          btn.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      });
+    }
+
+    function setupScrollSpy() {
+      const sections = MENU_CATEGORIES
+        .map(cat => ({
+          id: cat.id,
+          titleEl: document.querySelector(`#sec-${cat.id} .cat-section-title`)
+        }))
+        .filter(s => s.titleEl);
+
+      function updateActiveByScroll() {
+        if (isClickScrolling) return;
+
+        const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
+        if (nearBottom && sections.length > 0) {
+          setActiveCategory(sections[sections.length - 1].id, true);
+          return;
+        }
+
+        const triggerY = 110;
+        let currentCatId = sections[0]?.id;
+
+        for (const sec of sections) {
+          const rect = sec.titleEl.getBoundingClientRect();
+          if (rect.top <= triggerY) {
+            currentCatId = sec.id;
+          } else {
+            break;
+          }
+        }
+
+        if (currentCatId) {
+          setActiveCategory(currentCatId, true);
+        }
+      }
+
+      window.addEventListener("scroll", updateActiveByScroll, { passive: true });
+      updateActiveByScroll();
+    }
+
+    function renderMenu() {
+      const sidebar = document.getElementById("categorySidebar");
+      const panel = document.getElementById("itemsPanel");
+
+      sidebar.innerHTML = MENU_CATEGORIES.map((cat, idx) => `
+        <button type="button" class="cat-btn ${idx === 0 ? "active" : ""}" data-cat="${cat.id}">
+          ${cat.name}
+        </button>
+      `).join("");
+
+      panel.innerHTML = MENU_CATEGORIES.map(cat => {
+        const items = MENU_ITEMS.filter(m => m.cat === cat.id);
+        const rowsHtml = items.map(item => {
+          const currentQty = cart[item.id]?.qty || 0;
+          return `
+            <div class="food-row" id="row-${item.id}">
+              <img class="food-thumb" src="${item.img}" alt="${item.name}" onerror="this.onerror=null; this.src=CATEGORY_ART['${item.cat}'] || FALLBACK_IMG;" />
+              <div class="food-info">
+                <div class="food-name">${item.name}</div>
+                <div class="food-price">${formatVND(item.price)}</div>
+              </div>
+              <div class="qty-controls" id="ctrl-${item.id}">
+                ${renderItemQtyControls(item.id, currentQty)}
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        return `
+          <div id="sec-${cat.id}">
+            <div class="cat-section-title">${cat.name}</div>
+            ${rowsHtml}
+          </div>
+        `;
+      }).join("");
+
+      sidebar.querySelectorAll(".cat-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const catId = btn.dataset.cat;
+          setActiveCategory(catId, false);
+
+          const titleEl = document.querySelector(`#sec-${catId} .cat-section-title`);
+          if (titleEl) {
+            isClickScrolling = true;
+            clearTimeout(clickScrollTimer);
+            titleEl.scrollIntoView({ behavior: "smooth", block: "start" });
+            clickScrollTimer = setTimeout(() => {
+              isClickScrolling = false;
+            }, 650);
+          }
+        });
+      });
+
+      setupScrollSpy();
+    }
+
+    function renderItemQtyControls(itemId, qty) {
+      if (qty <= 0) {
+        return `<button type="button" class="qty-btn add-main" onclick="changeQty('${itemId}', 1)">+</button>`;
+      }
+      return `
+        <button type="button" class="qty-btn" onclick="changeQty('${itemId}', -1)">-</button>
+        <span class="qty-num">${qty}</span>
+        <button type="button" class="qty-btn add-main" onclick="changeQty('${itemId}', 1)">+</button>
+      `;
+    }
+
+    window.changeQty = function(itemId, delta) {
+      const item = MENU_ITEMS.find(m => m.id === itemId);
+      if (!item) return;
+
+      const nextQty = (cart[itemId]?.qty || 0) + delta;
+      if (nextQty <= 0) {
+        delete cart[itemId];
+      } else {
+        cart[itemId] = { item, qty: nextQty };
+      }
+
+      const ctrlEl = document.getElementById("ctrl-" + itemId);
+      if (ctrlEl) {
+        ctrlEl.innerHTML = renderItemQtyControls(itemId, nextQty);
+      }
+      updateCartBar();
+    };
+
+    function getCartTotals() {
+      let totalQty = 0;
+      let totalPrice = 0;
+      Object.values(cart).forEach(({ item, qty }) => {
+        totalQty += qty;
+        totalPrice += item.price * qty;
+      });
+      return { totalQty, totalPrice };
+    }
+
+    function updateCartBar() {
+      const { totalQty, totalPrice } = getCartTotals();
+      const countText = document.getElementById("cartCountText");
+      const totalText = document.getElementById("cartTotalText");
+      const openBtn = document.getElementById("openCartBtn");
+
+      if (totalQty === 0) {
+        countText.textContent = "Chưa chọn món nào";
+        totalText.textContent = "0đ";
+        openBtn.disabled = true;
+      } else {
+        countText.textContent = `Đã chọn ${totalQty} món`;
+        totalText.textContent = formatVND(totalPrice);
+        openBtn.disabled = false;
+      }
+    }
+
+    function resetPaidButtonState() {
+      const paidBtn = document.getElementById("paidConfirmBtn");
+      const paidNote = document.getElementById("paidStatusNote");
+      paidBtn.disabled = false;
+      paidBtn.textContent = "Tôi đã chuyển khoản";
+      paidBtn.style.background = "#16a34a";
+      paidNote.style.display = "none";
+    }
+
+    function resetOrderBoxes() {
+      document.getElementById("waitingShopBox").style.display = "none";
+      document.getElementById("outOfStockBox").style.display = "none";
+      document.getElementById("qrResultBox").style.display = "none";
+      resetPaidButtonState();
+    }
+
+    function watchOrderStatus(orderCode, qrUrl, infoHtml) {
+      if (unsubscribeOrderWatch) {
+        unsubscribeOrderWatch();
+        unsubscribeOrderWatch = null;
+      }
+
+      const waitingBox = document.getElementById("waitingShopBox");
+      const outBox = document.getElementById("outOfStockBox");
+      const qrBox = document.getElementById("qrResultBox");
+
+      unsubscribeOrderWatch = db.collection("orders").doc(orderCode).onSnapshot((docSnap) => {
+        if (!docSnap.exists) return;
+        const data = docSnap.data();
+        const st = data.status;
+
+        if (st === "cho_xac_nhan_mon") {
+          waitingBox.style.display = "block";
+          outBox.style.display = "none";
+          qrBox.style.display = "none";
+        } else if (st === "het_mon") {
+          waitingBox.style.display = "none";
+          qrBox.style.display = "none";
+          outBox.style.display = "block";
+          setTimeout(() => {
+            outBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }, 100);
+        } else if (st === "cho_thanh_toan" || st === "khach_bao_da_ck" || st === "da_xac_nhan_pha" || st === "hoan_tat") {
+          waitingBox.style.display = "none";
+          outBox.style.display = "none";
+          document.getElementById("vietQrImage").src = qrUrl;
+          document.getElementById("qrInfoText").innerHTML = infoHtml;
+          qrBox.style.display = "block";
+
+          if (st !== "cho_thanh_toan") {
+            hasReportedPaid = true;
+            const paidBtn = document.getElementById("paidConfirmBtn");
+            paidBtn.disabled = true;
+            paidBtn.textContent = "Đã báo chuyển khoản";
+            paidBtn.style.background = "#15803d";
+            document.getElementById("paidStatusNote").style.display = "block";
+          }
+
+          setTimeout(() => {
+            document.getElementById("paidConfirmBtn").scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }, 120);
+        }
+      });
+    }
+
+    const cartModal = document.getElementById("cartModal");
+    document.getElementById("openCartBtn").addEventListener("click", () => {
+      const listEl = document.getElementById("cartItemsList");
+      const entries = Object.values(cart);
+      listEl.innerHTML = entries.map(({ item, qty }) => `
+        <div class="cart-item-line">
+          <span>${qty}x ${item.name}</span>
+          <strong>${formatVND(item.price * qty)}</strong>
+        </div>
+      `).join("");
+      modalCustomerInput.value = localStorage.getItem(CUSTOMER_NAME_KEY) || "";
+      hasReportedPaid = false;
+      resetOrderBoxes();
+      cartModal.classList.add("show");
+    });
+
+    document.getElementById("closeCartModal").addEventListener("click", () => {
+      const shouldShowThanks = hasReportedPaid;
+      cartModal.classList.remove("show");
+      if (shouldShowThanks) {
+        hasReportedPaid = false;
+        showThankYouMessage();
+      }
+    });
+
+    const confirmBtn = document.getElementById("confirmOrderBtn");
+    confirmBtn.addEventListener("click", async () => {
+      const { totalPrice } = getCartTotals();
+      if (totalPrice <= 0) return;
+
+      const customerName = modalCustomerInput.value.trim() || "Khách lẻ";
+      applyCustomerName(modalCustomerInput.value);
+
+      const note = document.getElementById("orderNoteInput").value.trim();
+      const orderCode = "TO" + Date.now().toString().slice(-5);
+      const contentText = toPlainText(`${orderCode} ${customerName} ${tableCode}`).slice(0, 45);
+
+      const qrUrl = BANK_CONFIG.staticQrImage
+        ? BANK_CONFIG.staticQrImage
+        : `https://img.vietqr.io/image/${BANK_CONFIG.bankCode}-${BANK_CONFIG.accountNo}-${BANK_CONFIG.template}.png?amount=${Math.round(totalPrice)}&addInfo=${encodeURIComponent(contentText)}&accountName=${encodeURIComponent(BANK_CONFIG.accountName)}`;
+
+      const orderItems = Object.values(cart).map(({ item, qty }) => ({
+        name: item.name,
+        qty,
+        price: item.price,
+        subtotal: item.price * qty
+      }));
+
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = "Đang gửi đơn cho quán...";
+
+      try {
+        await db.collection("orders").doc(orderCode).set({
+          orderId: orderCode,
+          customerName,
+          tableCode,
+          note,
+          totalPrice,
+          status: "cho_xac_nhan_mon",
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+          items: orderItems,
+          bank: {
+            bankName: BANK_CONFIG.bankName,
+            bankCode: BANK_CONFIG.bankCode,
+            accountNo: BANK_CONFIG.accountNo,
+            accountName: BANK_CONFIG.accountName,
+            transferContent: contentText
+          }
+        });
+
+        currentOrderCode = orderCode;
+        hasReportedPaid = false;
+        resetOrderBoxes();
+
+        const infoHtml = `
+          Ngân hàng: <strong>${BANK_CONFIG.bankName} - ${BANK_CONFIG.accountNo}</strong> (${BANK_CONFIG.accountName})<br/>
+          Khách hàng: <strong>${customerName}</strong> (${tableCode})<br/>
+          Số tiền: <strong style="color:#dc2626;">${formatVND(totalPrice)}</strong><br/>
+          Nội dung CK: <strong>${contentText}</strong><br/>
+          ${note ? `Ghi chú: <em>${note}</em>` : ""}
+        `;
+
+        document.getElementById("waitingShopBox").style.display = "block";
+        watchOrderStatus(orderCode, qrUrl, infoHtml);
+      } catch (err) {
+        console.error("Lỗi gửi đơn lên Firestore:", err);
+        alert("Không gửi được đơn lên hệ thống. Kiểm tra lại Firestore Database & Rules trên Firebase.");
+      } finally {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = "Gửi đơn để quán kiểm tra món";
+      }
+    });
+
+    const paidConfirmBtn = document.getElementById("paidConfirmBtn");
+    paidConfirmBtn.addEventListener("click", async () => {
+      if (!currentOrderCode) return;
+
+      paidConfirmBtn.disabled = true;
+      paidConfirmBtn.textContent = "Đang cập nhật...";
+
+      try {
+        await db.collection("orders").doc(currentOrderCode).update({
+          status: "khach_bao_da_ck",
+          customerPaidReportedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        hasReportedPaid = true;
+        paidConfirmBtn.textContent = "Đã báo chuyển khoản";
+        paidConfirmBtn.style.background = "#15803d";
+        document.getElementById("paidStatusNote").style.display = "block";
+      } catch (err) {
+        console.error("Lỗi cập nhật trạng thái chuyển khoản:", err);
+        paidConfirmBtn.disabled = false;
+        paidConfirmBtn.textContent = "Tôi đã chuyển khoản";
+        paidConfirmBtn.style.background = "#16a34a";
+        alert("Chưa cập nhật được trạng thái. Vui lòng thử lại.");
+      }
+    });
+
+    initWelcomePopup();
+    renderMenu();
+    updateCartBar();
+  </script>
+</body>
+</html>
