@@ -167,6 +167,8 @@
       staticQrImage: ""
     };
 
+    const GMAIL_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbzvCKPhsdwIWioyfiwORhdl5be0lHweji43PzjybL-npUlBIHkoiHVBgNuFqa6RWMHF/exec";
+
     const FALLBACK_IMG = "data:image/svg+xml;utf8," + encodeURIComponent(`
       <svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
         <rect width="120" height="120" rx="14" fill="#fff2ec"/>
@@ -272,6 +274,17 @@
       thankYouTimer = setTimeout(() => {
         toast.style.display = "none";
       }, 6000);
+    }
+
+    function sendGmailNotification(payload) {
+      if (!GMAIL_WEBHOOK_URL) return;
+      fetch(GMAIL_WEBHOOK_URL, {
+        method: "POST",
+        mode: "no-cors",
+        body: JSON.stringify(payload)
+      }).catch((err) => {
+        console.warn("Lỗi gửi thông báo Gmail:", err);
+      });
     }
 
     function setActiveCategory(catId, syncSidebarScroll = false) {
@@ -569,6 +582,16 @@
             accountName: BANK_CONFIG.accountName,
             transferContent: contentText
           }
+        });
+
+        sendGmailNotification({
+          orderId: orderCode,
+          customerName,
+          tableCode,
+          note,
+          totalPrice,
+          transferContent: contentText,
+          items: orderItems
         });
 
         currentOrderCode = orderCode;
