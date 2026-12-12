@@ -24,9 +24,16 @@
         type="text"
         id="welcomeCustomerName"
         class="note-input"
-        style="margin-top: 0; margin-bottom: 12px;"
-        placeholder="Tên của bạn (tùy chọn, vd: Anh Minh / Chị Lan)"
+        style="margin-top: 0; margin-bottom: 6px;"
+        placeholder="Nhập tên của bạn (bắt buộc, vd: Anh Minh / Chị Lan)"
+        required
       />
+      <div
+        id="welcomeNameError"
+        style="display: none; color: #dc2626; font-size: 12.5px; font-weight: 700; text-align: left; margin-bottom: 10px;"
+      >
+        Vui lòng nhập tên của bạn để quán tiện gọi hoặc giao đúng đơn.
+      </div>
 
       <label class="dont-show-row">
         <input type="checkbox" id="dontShowAgainCheck" />
@@ -195,7 +202,6 @@
       staticQrImage: ""
     };
 
-    // Nếu tạo triển khai mới trên Apps Script, dán URL /exec mới vào đây
     const GMAIL_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbzvCKPhsdwIWioyfiwORhdl5be0lHweji43PzjybL-npUlBIHkoiHVBgNuFqa6RWMHF/exec";
 
     const FALLBACK_IMG = "data:image/svg+xml;utf8," + encodeURIComponent(`
@@ -217,6 +223,7 @@
     const welcomePopup = document.getElementById("welcomePopup");
     const dontShowCheck = document.getElementById("dontShowAgainCheck");
     const welcomeCustomerInput = document.getElementById("welcomeCustomerName");
+    const welcomeNameError = document.getElementById("welcomeNameError");
     const modalCustomerInput = document.getElementById("customerNameInput");
     const headerCustomerEl = document.getElementById("headerCustomerName");
     const gmailStatusEl = document.getElementById("gmailNotifyStatus");
@@ -266,10 +273,19 @@
       }
     }
 
+    function getAvailableCustomerName() {
+      const typedName = (welcomeCustomerInput.value || "").trim();
+      if (typedName) return typedName;
+      return (localStorage.getItem(CUSTOMER_NAME_KEY) || "").trim();
+    }
+
     applyCustomerName(localStorage.getItem(CUSTOMER_NAME_KEY) || "");
 
     welcomeCustomerInput.addEventListener("input", (e) => {
       applyCustomerName(e.target.value);
+      if (e.target.value.trim()) {
+        welcomeNameError.style.display = "none";
+      }
     });
 
     modalCustomerInput.addEventListener("input", (e) => {
@@ -277,15 +293,26 @@
     });
 
     function initWelcomePopup() {
+      const savedName = (localStorage.getItem(CUSTOMER_NAME_KEY) || "").trim();
       const hideForever = localStorage.getItem(NEVER_SHOW_KEY) === "1";
       const shownInSession = sessionStorage.getItem(SESSION_SHOWN_KEY) === "1";
-      if (!hideForever && !shownInSession) {
+      welcomeNameError.style.display = "none";
+
+      if (!savedName || (!hideForever && !shownInSession)) {
         welcomePopup.classList.add("show");
       }
     }
 
     function closeWelcomePopup() {
-      applyCustomerName(welcomeCustomerInput.value);
+      const finalName = getAvailableCustomerName();
+      if (!finalName) {
+        welcomeNameError.style.display = "block";
+        welcomeCustomerInput.focus();
+        return;
+      }
+
+      welcomeNameError.style.display = "none";
+      applyCustomerName(finalName);
       if (dontShowCheck.checked) {
         localStorage.setItem(NEVER_SHOW_KEY, "1");
       }
