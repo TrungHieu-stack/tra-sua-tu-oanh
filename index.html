@@ -25,14 +25,14 @@
         id="welcomeCustomerName"
         class="note-input"
         style="margin-top: 0; margin-bottom: 6px;"
-        placeholder="Nhập tên của bạn (bắt buộc, vd: Anh Minh / Chị Lan)"
+        placeholder="Nhập tên của bạn (vd: Anh Minh / Chị Lan)"
         required
       />
       <div
         id="welcomeNameError"
-        style="display: none; color: #dc2626; font-size: 12.5px; font-weight: 700; text-align: left; margin-bottom: 10px;"
+        style="display: none; color: #dc2626; font-size: 13px; font-weight: 700; text-align: left; margin-bottom: 10px; background: #fef2f2; border: 1px solid #fca5a5; padding: 8px 10px; border-radius: 8px;"
       >
-        Vui lòng nhập tên của bạn để quán tiện gọi hoặc giao đúng đơn.
+        Bạn ơi nhớ ghi tên để quán biết người nhận nhé!
       </div>
 
       <label class="dont-show-row">
@@ -282,9 +282,17 @@
     applyCustomerName(localStorage.getItem(CUSTOMER_NAME_KEY) || "");
 
     welcomeCustomerInput.addEventListener("input", (e) => {
-      applyCustomerName(e.target.value);
-      if (e.target.value.trim()) {
+      const val = e.target.value;
+      if (val.trim()) {
+        localStorage.setItem(CUSTOMER_NAME_KEY, val.trim());
+        headerCustomerEl.style.display = "inline";
+        headerCustomerEl.querySelector("strong").textContent = val.trim();
+        modalCustomerInput.value = val.trim();
         welcomeNameError.style.display = "none";
+      } else {
+        localStorage.removeItem(CUSTOMER_NAME_KEY);
+        headerCustomerEl.style.display = "none";
+        modalCustomerInput.value = "";
       }
     });
 
@@ -306,8 +314,10 @@
     function closeWelcomePopup() {
       const finalName = getAvailableCustomerName();
       if (!finalName) {
+        welcomeNameError.textContent = "Bạn ơi nhớ ghi tên để quán biết người nhận nhé!";
         welcomeNameError.style.display = "block";
         welcomeCustomerInput.focus();
+        alert("Bạn ơi nhớ ghi tên để quán biết người nhận nhé!");
         return;
       }
 
