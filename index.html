@@ -103,6 +103,10 @@
       >
         <div style="font-weight: 700; font-size: 15px; margin-bottom: 4px;">Đã gửi đơn — Đang chờ quán xác nhận món...</div>
         <div>Quán đang kiểm tra nguyên liệu. Ngay khi quán xác nhận còn món, mã QR thanh toán sẽ tự hiện tại đây (không cần tải lại trang).</div>
+        <div
+          id="gmailNotifyStatus"
+          style="display: none; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; font-size: 12.5px; font-weight: 600;"
+        ></div>
         <button
           type="button"
           id="cancelWaitBtn"
@@ -191,6 +195,7 @@
       staticQrImage: ""
     };
 
+    // Nếu tạo triển khai mới trên Apps Script, dán URL /exec mới vào đây
     const GMAIL_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbzvCKPhsdwIWioyfiwORhdl5be0lHweji43PzjybL-npUlBIHkoiHVBgNuFqa6RWMHF/exec";
 
     const FALLBACK_IMG = "data:image/svg+xml;utf8," + encodeURIComponent(`
@@ -214,6 +219,18 @@
     const welcomeCustomerInput = document.getElementById("welcomeCustomerName");
     const modalCustomerInput = document.getElementById("customerNameInput");
     const headerCustomerEl = document.getElementById("headerCustomerName");
+    const gmailStatusEl = document.getElementById("gmailNotifyStatus");
+
+    function setGmailStatusWarning(msg) {
+      if (!gmailStatusEl) return;
+      if (msg) {
+        gmailStatusEl.textContent = msg;
+        gmailStatusEl.style.display = "block";
+      } else {
+        gmailStatusEl.textContent = "";
+        gmailStatusEl.style.display = "none";
+      }
+    }
 
     function toPlainText(str = "") {
       return str
@@ -321,17 +338,39 @@
     }
 
     async function sendGmailNotification(payload) {
-      if (!GMAIL_WEBHOOK_URL) return;
+      if (!GMAIL_WEBHOOK_URL) {
+        setGmailStatusWarning("Chưa cấu hình URL thông báo Gmail.");
+        return;
+      }
       try {
         const res = await fetch(GMAIL_WEBHOOK_URL, {
           method: "POST",
-          keepalive: true,
           body: JSON.stringify(payload)
         });
         const text = await res.text();
         console.log("Gmail webhook response:", res.status, text);
+
+        if (!res.ok) {
+          setGmailStatusWarning(`Không gửi được email (HTTP ${res.status}). Kiểm tra quyền triển khai Apps Script.`);
+          return;
+        }
+
+        let parsed = null;
+        try {
+          parsed = JSON.parse(text);
+        } catch (_) {
+          parsed = null;
+        }
+
+        if (parsed && parsed.ok === false) {
+          setGmailStatusWarning(`Apps Script báo lỗi gửi mail: ${parsed.error || "Không rõ nguyên nhân"}`);
+          return;
+        }
+
+        setGmailStatusWarning("");
       } catch (err) {
         console.warn("Lỗi gửi thông báo Gmail:", err);
+        setGmailStatusWarning(`Không kết nối được tới webhook Gmail (${err && err.message ? err.message : "Failed to fetch"}). Kiểm tra quyền Anyone hoặc URL /exec.`);
       }
     }
 
@@ -515,6 +554,7 @@
       document.getElementById("cancelledByCustomerBox").style.display = "none";
       document.getElementById("qrResultBox").style.display = "none";
       document.getElementById("cancelWaitBtn").disabled = false;
+      setGmailStatusWarning("");
       resetPaidButtonState();
     }
 
@@ -716,20 +756,17 @@
         hasSubmittedOrder = true;
         hasReportedPaid = false;
 
-        await sendGmailNotification(payload);
-
         resetOrderBoxes();
-
-        const infoHtml = `
+        document.getElementById("waitingShopBox").style.display = "block";
+        watchOrderStatus(orderCode, qrUrl, `
           Ngân hàng: <strong>${BANK_CONFIG.bankName} - ${BANK_CONFIG.accountNo}</strong> (${BANK_CONFIG.accountName})<br/>
           Khách hàng: <strong>${customerName}</strong> (${tableCode})<br/>
           Số tiền: <strong style="color:#dc2626;">${formatVND(totalPrice)}</strong><br/>
           Nội dung CK: <strong>${contentText}</strong><br/>
           ${note ? `Ghi chú: <em>${note}</em>` : ""}
-        `;
+        `);
 
-        document.getElementById("waitingShopBox").style.display = "block";
-        watchOrderStatus(orderCode, qrUrl, infoHtml);
+        await sendGmailNotification(payload);
       } catch (err) {
         console.error("Lỗi gửi đơn lên Firestore:", err);
         alert("Không gửi được đơn lên hệ thống. Kiểm tra lại Firestore Database & Rules trên Firebase.");
