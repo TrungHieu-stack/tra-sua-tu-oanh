@@ -47,6 +47,85 @@
       font-size: 13px;
       background: #fff;
     }
+    .lock-btn {
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      background: #f9fafb;
+      color: #111827;
+    }
+
+    .pin-lock-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: #111827;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .pin-card {
+      width: 100%;
+      max-width: 360px;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 24px 20px;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+    }
+    .pin-badge {
+      font-size: 12px;
+      font-weight: 700;
+      color: #ea580c;
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+    }
+    .pin-title {
+      margin: 0 0 8px;
+      font-size: 20px;
+      color: #111827;
+    }
+    .pin-desc {
+      margin: 0 0 16px;
+      font-size: 13.5px;
+      color: #6b7280;
+    }
+    .pin-input {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1.5px solid #d1d5db;
+      border-radius: 10px;
+      font-size: 18px;
+      text-align: center;
+      letter-spacing: 5px;
+      outline: none;
+      margin-bottom: 10px;
+    }
+    .pin-input:focus {
+      border-color: #ea580c;
+    }
+    .pin-error {
+      display: none;
+      color: #dc2626;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+    .pin-submit {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 10px;
+      background: #ea580c;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
 
     .alert-banner {
       display: none;
@@ -177,6 +256,27 @@
   </style>
 </head>
 <body>
+  <div id="pinLockScreen" class="pin-lock-screen" role="dialog" aria-modal="true">
+    <div class="pin-card">
+      <div class="pin-badge">TRÀ SỮA TÚ OANH • QUẢN LÝ ĐƠN</div>
+      <h2 class="pin-title">Nhập mã PIN đăng nhập</h2>
+      <p class="pin-desc">Vui lòng nhập mã PIN để mở màn hình nhận và xử lý đơn.</p>
+
+      <input
+        type="password"
+        id="adminPinInput"
+        class="pin-input"
+        maxlength="20"
+        autocomplete="current-password"
+        placeholder="Nhập mã PIN..."
+      />
+
+      <div id="pinErrorMsg" class="pin-error">Mã PIN không đúng, vui lòng thử lại.</div>
+
+      <button type="button" id="unlockPinBtn" class="pin-submit">Mở khóa màn hình đơn</button>
+    </div>
+  </div>
+
   <div class="top-bar">
     <div>
       <h1 class="top-title">Trà Sữa Tú Oanh — Màn hình nhận đơn</h1>
@@ -194,6 +294,7 @@
         <option value="het_mon">Hết món</option>
         <option value="khach_huy">Khách đã hủy</option>
       </select>
+      <button type="button" id="lockPinBtn" class="lock-btn">Khóa PIN</button>
     </div>
   </div>
 
@@ -219,6 +320,47 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <script>
+    const ADMIN_PIN_CODE = "8888@";
+    const ADMIN_PIN_SESSION_KEY = "tuoanh_admin_pin_unlocked";
+
+    const pinLockScreen = document.getElementById("pinLockScreen");
+    const adminPinInput = document.getElementById("adminPinInput");
+    const unlockPinBtn = document.getElementById("unlockPinBtn");
+    const lockPinBtn = document.getElementById("lockPinBtn");
+    const pinErrorMsg = document.getElementById("pinErrorMsg");
+
+    function setPinUnlocked(unlocked) {
+      if (unlocked) {
+        sessionStorage.setItem(ADMIN_PIN_SESSION_KEY, "1");
+        pinLockScreen.style.display = "none";
+        pinErrorMsg.style.display = "none";
+      } else {
+        sessionStorage.removeItem(ADMIN_PIN_SESSION_KEY);
+        adminPinInput.value = "";
+        pinErrorMsg.style.display = "none";
+        pinLockScreen.style.display = "flex";
+        setTimeout(() => adminPinInput.focus(), 50);
+      }
+    }
+
+    function verifyAdminPin() {
+      const entered = (adminPinInput.value || "").trim();
+      if (entered === ADMIN_PIN_CODE) {
+        setPinUnlocked(true);
+      } else {
+        pinErrorMsg.style.display = "block";
+        adminPinInput.select();
+      }
+    }
+
+    unlockPinBtn.addEventListener("click", verifyAdminPin);
+    adminPinInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") verifyAdminPin();
+    });
+    lockPinBtn.addEventListener("click", () => setPinUnlocked(false));
+
+    setPinUnlocked(sessionStorage.getItem(ADMIN_PIN_SESSION_KEY) === "1");
+
     const FIREBASE_CONFIG = {
       apiKey: "AIzaSyDD-Sd-s_T0L3C-b6s0vVe5sYn7os0-yJU",
       authDomain: "hieule-debcd.firebaseapp.com",
