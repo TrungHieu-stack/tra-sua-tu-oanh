@@ -103,6 +103,13 @@
       >
         <div style="font-weight: 700; font-size: 15px; margin-bottom: 4px;">Đã gửi đơn — Đang chờ quán xác nhận món...</div>
         <div>Quán đang kiểm tra nguyên liệu. Ngay khi quán xác nhận còn món, mã QR thanh toán sẽ tự hiện tại đây (không cần tải lại trang).</div>
+        <button
+          type="button"
+          id="cancelWaitBtn"
+          style="display: block; width: 100%; margin-top: 12px; padding: 10px 12px; border: 1px solid #fca5a5; border-radius: 10px; background: #fef2f2; color: #b91c1c; font-size: 14px; font-weight: 700; cursor: pointer;"
+        >
+          Hủy đơn này
+        </button>
       </div>
 
       <!-- HỘP BÁO HẾT MÓN -->
@@ -112,6 +119,15 @@
       >
         <div style="font-weight: 700; font-size: 15px; margin-bottom: 4px;">Rất tiếc, món trong đơn hiện đang tạm hết!</div>
         <div>Vui lòng đóng khung này để chọn món khác hoặc liên hệ quầy <strong>0333.955.323</strong> nhé.</div>
+      </div>
+
+      <!-- HỘP BÁO KHÁCH ĐÃ HỦY ĐƠN -->
+      <div
+        id="cancelledByCustomerBox"
+        style="display: none; margin-top: 14px; padding: 14px; border-radius: 12px; background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; font-size: 13.5px; line-height: 1.55;"
+      >
+        <div style="font-weight: 700; font-size: 15px; margin-bottom: 4px;">Bạn đã hủy đơn hàng này</div>
+        <div>Hệ thống đã ghi nhận hủy đơn và báo lại cho quán. Nếu cần đặt lại, bạn có thể đóng khung này và chọn món mới.</div>
       </div>
 
       <!-- HỘP MÃ QR CHỈ HIỆN SAU KHI QUÁN XÁC NHẬN CÒN MÓN -->
@@ -127,6 +143,14 @@
           style="display: block; width: 100%; margin-top: 12px; padding: 12px 14px; border: none; border-radius: 10px; background: #16a34a; color: #ffffff; font-size: 15px; font-weight: 700; cursor: pointer;"
         >
           Tôi đã chuyển khoản
+        </button>
+
+        <button
+          type="button"
+          id="cancelQrBtn"
+          style="display: block; width: 100%; margin-top: 8px; padding: 10px 12px; border: 1px solid #fca5a5; border-radius: 10px; background: #fef2f2; color: #b91c1c; font-size: 14px; font-weight: 700; cursor: pointer;"
+        >
+          Hủy đơn này
         </button>
 
         <div
@@ -257,6 +281,8 @@
 
     const cart = {};
     let currentOrderCode = null;
+    let currentOrderPayload = null;
+    let hasSubmittedOrder = false;
     let hasReportedPaid = false;
     let thankYouTimer = null;
     let unsubscribeOrderWatch = null;
@@ -265,6 +291,24 @@
 
     function formatVND(num) {
       return num.toLocaleString("vi-VN") + "đ";
+    }
+
+    function generateOrderCode() {
+      const timePart = Date.now().toString().slice(-5);
+      const randPart = Math.floor(10 + Math.random() * 90);
+      return `TO${timePart}${randPart}`;
+    }
+
+    function clearCartState() {
+      Object.keys(cart).forEach((key) => {
+        delete cart[key];
+        const ctrlEl = document.getElementById("ctrl-" + key);
+        if (ctrlEl) {
+          ctrlEl.innerHTML = renderItemQtyControls(key, 0);
+        }
+      });
+      document.getElementById("orderNoteInput").value = "";
+      updateCartBar();
     }
 
     function showThankYouMessage() {
@@ -276,15 +320,19 @@
       }, 6000);
     }
 
-    function sendGmailNotification(payload) {
+    async function sendGmailNotification(payload) {
       if (!GMAIL_WEBHOOK_URL) return;
-      fetch(GMAIL_WEBHOOK_URL, {
-        method: "POST",
-        mode: "no-cors",
-        body: JSON.stringify(payload)
-      }).catch((err) => {
+      try {
+        const res = await fetch(GMAIL_WEBHOOK_URL, {
+          method: "POST",
+          keepalive: true,
+          body: JSON.stringify(payload)
+        });
+        const text = await res.text();
+        console.log("Gmail webhook response:", res.status, text);
+      } catch (err) {
         console.warn("Lỗi gửi thông báo Gmail:", err);
-      });
+      }
     }
 
     function setActiveCategory(catId, syncSidebarScroll = false) {
@@ -452,18 +500,67 @@
     function resetPaidButtonState() {
       const paidBtn = document.getElementById("paidConfirmBtn");
       const paidNote = document.getElementById("paidStatusNote");
+      const cancelQrBtn = document.getElementById("cancelQrBtn");
       paidBtn.disabled = false;
       paidBtn.textContent = "Tôi đã chuyển khoản";
       paidBtn.style.background = "#16a34a";
       paidNote.style.display = "none";
+      cancelQrBtn.style.display = "block";
+      cancelQrBtn.disabled = false;
     }
 
     function resetOrderBoxes() {
       document.getElementById("waitingShopBox").style.display = "none";
       document.getElementById("outOfStockBox").style.display = "none";
+      document.getElementById("cancelledByCustomerBox").style.display = "none";
       document.getElementById("qrResultBox").style.display = "none";
+      document.getElementById("cancelWaitBtn").disabled = false;
       resetPaidButtonState();
     }
+
+    async function cancelCurrentOrder(btnEl) {
+      if (!currentOrderCode) return;
+      const confirmed = confirm(`Bạn chắc chắn muốn hủy đơn #${currentOrderCode}?`);
+      if (!confirmed) return;
+
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "Đang hủy đơn...";
+      }
+
+      try {
+        await db.collection("orders").doc(currentOrderCode).update({
+          status: "khach_huy",
+          cancelledAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        await sendGmailNotification({
+          eventType: "CANCEL_ORDER",
+          ...(currentOrderPayload || { orderId: currentOrderCode })
+        });
+
+        document.getElementById("waitingShopBox").style.display = "none";
+        document.getElementById("outOfStockBox").style.display = "none";
+        document.getElementById("qrResultBox").style.display = "none";
+        document.getElementById("cancelledByCustomerBox").style.display = "block";
+      } catch (err) {
+        console.error("Lỗi hủy đơn:", err);
+        alert("Không hủy được đơn lúc này. Vui lòng thử lại hoặc báo quầy 0333.955.323.");
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = "Hủy đơn này";
+        }
+      }
+    }
+
+    document.getElementById("cancelWaitBtn").addEventListener("click", (e) => {
+      cancelCurrentOrder(e.currentTarget);
+    });
+
+    document.getElementById("cancelQrBtn").addEventListener("click", (e) => {
+      cancelCurrentOrder(e.currentTarget);
+    });
 
     function watchOrderStatus(orderCode, qrUrl, infoHtml) {
       if (unsubscribeOrderWatch) {
@@ -473,7 +570,9 @@
 
       const waitingBox = document.getElementById("waitingShopBox");
       const outBox = document.getElementById("outOfStockBox");
+      const cancelBox = document.getElementById("cancelledByCustomerBox");
       const qrBox = document.getElementById("qrResultBox");
+      const cancelQrBtn = document.getElementById("cancelQrBtn");
 
       unsubscribeOrderWatch = db.collection("orders").doc(orderCode).onSnapshot((docSnap) => {
         if (!docSnap.exists) return;
@@ -483,28 +582,39 @@
         if (st === "cho_xac_nhan_mon") {
           waitingBox.style.display = "block";
           outBox.style.display = "none";
+          cancelBox.style.display = "none";
           qrBox.style.display = "none";
         } else if (st === "het_mon") {
           waitingBox.style.display = "none";
           qrBox.style.display = "none";
+          cancelBox.style.display = "none";
           outBox.style.display = "block";
           setTimeout(() => {
             outBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
           }, 100);
+        } else if (st === "khach_huy") {
+          waitingBox.style.display = "none";
+          outBox.style.display = "none";
+          qrBox.style.display = "none";
+          cancelBox.style.display = "block";
         } else if (st === "cho_thanh_toan" || st === "khach_bao_da_ck" || st === "da_xac_nhan_pha" || st === "hoan_tat") {
           waitingBox.style.display = "none";
           outBox.style.display = "none";
+          cancelBox.style.display = "none";
           document.getElementById("vietQrImage").src = qrUrl;
           document.getElementById("qrInfoText").innerHTML = infoHtml;
           qrBox.style.display = "block";
 
           if (st !== "cho_thanh_toan") {
             hasReportedPaid = true;
+            cancelQrBtn.style.display = "none";
             const paidBtn = document.getElementById("paidConfirmBtn");
             paidBtn.disabled = true;
             paidBtn.textContent = "Đã báo chuyển khoản";
             paidBtn.style.background = "#15803d";
             document.getElementById("paidStatusNote").style.display = "block";
+          } else {
+            cancelQrBtn.style.display = "block";
           }
 
           setTimeout(() => {
@@ -525,6 +635,7 @@
         </div>
       `).join("");
       modalCustomerInput.value = localStorage.getItem(CUSTOMER_NAME_KEY) || "";
+      hasSubmittedOrder = false;
       hasReportedPaid = false;
       resetOrderBoxes();
       cartModal.classList.add("show");
@@ -532,7 +643,12 @@
 
     document.getElementById("closeCartModal").addEventListener("click", () => {
       const shouldShowThanks = hasReportedPaid;
+      const shouldClearCart = hasSubmittedOrder;
       cartModal.classList.remove("show");
+      if (shouldClearCart) {
+        clearCartState();
+        hasSubmittedOrder = false;
+      }
       if (shouldShowThanks) {
         hasReportedPaid = false;
         showThankYouMessage();
@@ -548,7 +664,7 @@
       applyCustomerName(modalCustomerInput.value);
 
       const note = document.getElementById("orderNoteInput").value.trim();
-      const orderCode = "TO" + Date.now().toString().slice(-5);
+      const orderCode = generateOrderCode();
       const contentText = toPlainText(`${orderCode} ${customerName} ${tableCode}`).slice(0, 45);
 
       const qrUrl = BANK_CONFIG.staticQrImage
@@ -584,7 +700,8 @@
           }
         });
 
-        sendGmailNotification({
+        const payload = {
+          eventType: "NEW_ORDER",
           orderId: orderCode,
           customerName,
           tableCode,
@@ -592,10 +709,15 @@
           totalPrice,
           transferContent: contentText,
           items: orderItems
-        });
+        };
 
         currentOrderCode = orderCode;
+        currentOrderPayload = payload;
+        hasSubmittedOrder = true;
         hasReportedPaid = false;
+
+        await sendGmailNotification(payload);
+
         resetOrderBoxes();
 
         const infoHtml = `
@@ -631,6 +753,7 @@
         });
 
         hasReportedPaid = true;
+        document.getElementById("cancelQrBtn").style.display = "none";
         paidConfirmBtn.textContent = "Đã báo chuyển khoản";
         paidConfirmBtn.style.background = "#15803d";
         document.getElementById("paidStatusNote").style.display = "block";

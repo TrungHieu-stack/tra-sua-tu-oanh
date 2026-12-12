@@ -3,264 +3,223 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nhận Đơn - Trà Sữa Tú Oanh</title>
+  <title>Quản Lý Đơn - Trà Sữa Tú Oanh</title>
   <style>
     * { box-sizing: border-box; }
     body {
-      font-family: Arial, sans-serif;
-      background: #f3f4f6;
-      color: #111827;
       margin: 0;
-      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f5f5f5;
+      color: #222;
+      padding-bottom: 40px;
     }
-    .topbar {
+    .top-bar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: #ffffff;
+      padding: 14px 16px;
+      border-bottom: 1px solid #e5e5e5;
       display: flex;
       flex-wrap: wrap;
+      gap: 10px;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 14px;
     }
-    h1 {
-      margin: 0;
-      font-size: 20px;
-    }
-    .topbar-right {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-    }
-    .today-summary {
-      background: #ffffff;
-      border: 1px solid #e5e7eb;
+    .top-title { font-size: 18px; font-weight: 700; margin: 0; }
+    .top-sub { font-size: 12px; color: #666; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .sound-btn {
+      border: none;
       border-radius: 8px;
       padding: 8px 12px;
-      font-size: 13.5px;
-      font-weight: 700;
-      color: #374151;
-    }
-    .btn-sound {
-      padding: 9px 14px;
-      border: none;
-      border-radius: 8px;
-      background: #f59e0b;
-      color: #111827;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
+      background: #ea580c;
+      color: #fff;
     }
-    .btn-sound.active {
-      background: #16a34a;
-      color: #ffffff;
+    .sound-btn.active { background: #16a34a; }
+    .filter-select {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-size: 13px;
+      background: #fff;
     }
-    .section-title {
-      font-size: 15px;
+
+    .alert-banner {
+      display: none;
+      margin: 12px 14px 0;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #fff7ed;
+      border: 1px solid #fdba74;
+      color: #9a3412;
+      font-size: 14px;
       font-weight: 700;
-      margin: 18px 0 10px;
-      color: #111827;
-    }
-    .orders-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-      gap: 12px;
-    }
-    .order-card {
-      background: #ffffff;
-      border-radius: 12px;
-      padding: 14px;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-      border: 1px solid #e5e7eb;
-    }
-    .order-card.is-new-check {
-      border: 2px solid #f59e0b;
-      background: #fffbeb;
-    }
-    .order-card.is-done {
-      opacity: 0.72;
-      background: #f9fafb;
-    }
-    .order-top {
-      display: flex;
-      justify-content: space-between;
       align-items: center;
-      gap: 8px;
-      font-weight: 700;
-      margin-bottom: 8px;
+      justify-content: space-between;
+      gap: 10px;
     }
-    .badge {
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-size: 12px;
-      background: #fef3c7;
-      color: #92400e;
-      white-space: nowrap;
-    }
-    .badge.check {
-      background: #fde68a;
-      color: #78350f;
-    }
-    .badge.paid {
-      background: #d1fae5;
-      color: #065f46;
-    }
-    .badge.out {
-      background: #fee2e2;
+    .alert-banner.show { display: flex; }
+    .alert-banner.cancel-alert {
+      background: #fef2f2;
+      border-color: #fca5a5;
       color: #991b1b;
     }
-    .badge.done {
-      background: #e5e7eb;
-      color: #374151;
-    }
-    ul {
-      margin: 8px 0;
-      padding-left: 18px;
-    }
-    li {
-      margin-bottom: 4px;
-    }
-    .actions {
+
+    .section-wrap { max-width: 900px; margin: 14px auto 0; padding: 0 14px; }
+    .section-heading {
+      font-size: 15px;
+      font-weight: 700;
+      color: #333;
+      margin: 18px 0 10px;
       display: flex;
-      gap: 8px;
-      margin-top: 12px;
+      align-items: center;
+      justify-content: space-between;
     }
-    .actions button {
-      flex: 1;
-      padding: 9px;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
+
+    .orders-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    @media (min-width: 700px) {
+      .orders-grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    .order-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 14px;
+      border: 1px solid #e6e6e6;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    }
+    .order-card.done { opacity: 0.72; background: #fafafa; }
+    .order-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .order-id { font-size: 16px; font-weight: 800; color: #ee4d2d; }
+    .order-time { font-size: 12px; color: #777; }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
       font-weight: 700;
     }
-    .btn-approve {
-      background: #0d9488;
-      color: #ffffff;
+    .st-wait { background: #fef3c7; color: #92400e; }
+    .st-pay { background: #ffedd5; color: #9a3412; }
+    .st-paid { background: #dbeafe; color: #1d4ed8; }
+    .st-prep { background: #ede9fe; color: #5b21b6; }
+    .st-done { background: #dcfce7; color: #166534; }
+    .st-out { background: #fee2e2; color: #991b1b; }
+
+    .order-meta { margin-top: 8px; font-size: 13.5px; line-height: 1.5; }
+    .order-items {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed #e5e5e5;
+      font-size: 13.5px;
+      line-height: 1.5;
     }
-    .btn-reject {
-      background: #dc2626;
-      color: #ffffff;
+    .order-total {
+      margin-top: 8px;
+      font-size: 15px;
+      font-weight: 800;
+      color: #111;
+      display: flex;
+      justify-content: space-between;
     }
-    .btn-confirm {
-      background: #16a34a;
-      color: #ffffff;
+
+    .actions {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
     }
-    .btn-done {
-      background: #2563eb;
-      color: #ffffff;
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
     }
-    .history-section {
-      margin-top: 26px;
-      padding-top: 16px;
-      border-top: 2px dashed #d1d5db;
-    }
+    .btn-stock { background: #16a34a; color: #fff; }
+    .btn-out { background: #dc2626; color: #fff; }
+    .btn-confirm { background: #2563eb; color: #fff; }
+    .btn-done { background: #0f766e; color: #fff; }
+
     .history-group {
-      background: #ffffff;
-      border: 1px solid #e5e7eb;
+      background: #fff;
+      border: 1px solid #e5e5e5;
       border-radius: 12px;
       margin-bottom: 10px;
       overflow: hidden;
     }
-    .history-toggle {
-      width: 100%;
-      background: #ffffff;
-      border: none;
+    .history-header {
       padding: 12px 14px;
+      background: #fafafa;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 14px;
-      font-weight: 700;
-      color: #111827;
       cursor: pointer;
-      text-align: left;
+      font-weight: 700;
+      font-size: 14px;
     }
-    .history-toggle:hover {
-      background: #f9fafb;
-    }
-    .history-body {
-      display: none;
-      padding: 0 14px 14px;
-    }
-    .history-group.open .history-body {
-      display: block;
-    }
+    .history-body { display: none; padding: 12px 14px; border-top: 1px solid #eee; }
+    .history-group.open .history-body { display: block; }
     .empty-box {
-      background: #ffffff;
-      border: 1px solid #e5e7eb;
+      background: #fff;
       border-radius: 12px;
-      padding: 14px;
-      color: #6b7280;
-    }
-    #newOrderAlert {
-      display: none;
-      position: fixed;
-      top: 14px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: calc(100% - 24px);
-      max-width: 440px;
-      background: #111827;
-      color: #ffffff;
-      border-left: 5px solid #22c55e;
-      border-radius: 12px;
-      padding: 12px 14px;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
-      z-index: 9999;
-    }
-    .alert-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-    .alert-title {
-      color: #4ade80;
+      padding: 24px;
+      text-align: center;
+      color: #777;
       font-size: 14px;
-      font-weight: 700;
-    }
-    #closeAlertBtn {
-      background: none;
-      border: none;
-      color: #ffffff;
-      font-size: 20px;
-      line-height: 1;
-      cursor: pointer;
-    }
-    #newOrderAlertText {
-      margin-top: 4px;
-      font-size: 13.5px;
-      line-height: 1.45;
     }
   </style>
 </head>
 <body>
-  <div id="newOrderAlert" role="alert">
-    <div class="alert-head">
-      <span class="alert-title">CÓ ĐƠN MỚI CẦN XÁC NHẬN MÓN!</span>
-      <button id="closeAlertBtn" type="button" aria-label="Đóng thông báo">×</button>
+  <div class="top-bar">
+    <div>
+      <h1 class="top-title">Trà Sữa Tú Oanh — Màn hình nhận đơn</h1>
+      <div class="top-sub" id="syncStatus">Đang kết nối Firestore...</div>
     </div>
-    <div id="newOrderAlertText"></div>
+    <div class="controls">
+      <button type="button" id="soundToggleBtn" class="sound-btn">Bật chuông báo đơn</button>
+      <select id="statusFilter" class="filter-select">
+        <option value="ALL">Tất cả trạng thái</option>
+        <option value="cho_xac_nhan_mon">Chờ duyệt món</option>
+        <option value="cho_thanh_toan">Chờ thanh toán QR</option>
+        <option value="khach_bao_da_ck">Khách báo đã CK</option>
+        <option value="da_xac_nhan_pha">Đang pha chế</option>
+        <option value="hoan_tat">Hoàn tất</option>
+        <option value="het_mon">Hết món</option>
+        <option value="khach_huy">Khách đã hủy</option>
+      </select>
+    </div>
   </div>
 
-  <div class="topbar">
-    <h1>Nhận Đơn - Trà Sữa Tú Oanh</h1>
-    <div class="topbar-right">
-      <div id="todaySummary" class="today-summary">Hôm nay: 0 đơn • 0đ</div>
-      <button id="enableSoundBtn" class="btn-sound" type="button">Bật âm thanh chuông báo đơn</button>
-    </div>
+  <div id="orderAlertBanner" class="alert-banner">
+    <span id="orderAlertText">Có đơn mới!</span>
+    <button type="button" class="btn btn-confirm" onclick="dismissAlertBanner()">Đã xem</button>
   </div>
 
-  <div id="todayLabel" class="section-title">Đơn hôm nay</div>
-  <div id="ordersList" class="orders-grid">Đang tải đơn...</div>
+  <div class="section-wrap">
+    <div class="section-heading">
+      <span>Đơn hàng hôm nay</span>
+      <span id="todaySummary" style="font-size: 13px; color: #ea580c;">0 đơn</span>
+    </div>
+    <div id="todayOrdersGrid" class="orders-grid"></div>
 
-  <div id="historySection" class="history-section" style="display: none;">
-    <div class="section-title" style="margin-top: 0;">Lịch sử đơn các ngày trước</div>
-    <div id="historyGroups"></div>
+    <div class="section-heading" style="margin-top: 26px;">
+      <span>Lịch sử đơn các ngày trước</span>
+      <span id="historySummary" style="font-size: 13px; color: #666;"></span>
+    </div>
+    <div id="historyContainer"></div>
   </div>
 
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <script>
-    const firebaseConfig = {
+    const FIREBASE_CONFIG = {
       apiKey: "AIzaSyDD-Sd-s_T0L3C-b6s0vVe5sYn7os0-yJU",
       authDomain: "hieule-debcd.firebaseapp.com",
       projectId: "hieule-debcd",
@@ -270,276 +229,306 @@
       measurementId: "G-B0SHJQ1XRD"
     };
 
+    if (!firebase.apps.length) {
+      firebase.initializeApp(FIREBASE_CONFIG);
+    }
+    const db = firebase.firestore();
+
+    const STATUS_LABEL = {
+      cho_xac_nhan_mon: ["Chờ duyệt món", "st-wait"],
+      cho_thanh_toan: ["Chờ thanh toán QR", "st-pay"],
+      khach_bao_da_ck: ["Khách báo đã CK", "st-paid"],
+      da_xac_nhan_pha: ["Đang pha chế", "st-prep"],
+      hoan_tat: ["Hoàn tất", "st-done"],
+      het_mon: ["Hết món", "st-out"],
+      khach_huy: ["Khách đã hủy", "st-out"]
+    };
+
+    const STATUS_PRIORITY = {
+      khach_bao_da_ck: 1,
+      cho_xac_nhan_mon: 2,
+      cho_thanh_toan: 3,
+      da_xac_nhan_pha: 4,
+      hoan_tat: 5,
+      het_mon: 6,
+      khach_huy: 7
+    };
+
     let soundEnabled = false;
-    let isFirstLoad = true;
-    let alertTimer = null;
-    const openHistoryKeys = new Set();
+    let audioCtx = null;
+    let allOrders = [];
+    let isInitialSnapshot = true;
+    const notifiedCancelIds = new Set();
+
+    const soundBtn = document.getElementById("soundToggleBtn");
+    soundBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      soundBtn.classList.toggle("active", soundEnabled);
+      soundBtn.textContent = soundEnabled ? "Chuông báo đơn: ĐANG BẬT" : "Bật chuông báo đơn";
+      if (soundEnabled) {
+        ensureAudioContext();
+        playDingSound();
+      }
+    });
+
+    function ensureAudioContext() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+        }
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+    }
 
     function playDingSound() {
       if (!soundEnabled) return;
       try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        const ctx = new AudioCtx();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(880, ctx.currentTime);
-        osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.12);
-        gain.gain.setValueAtTime(0.2, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.36);
+        ensureAudioContext();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        [880, 1174.66].forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.25, now + idx * 0.14 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.45);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + idx * 0.14);
+          osc.stop(now + idx * 0.14 + 0.46);
+        });
       } catch (e) {
         console.warn("Không phát được âm thanh:", e);
       }
     }
 
-    document.getElementById("enableSoundBtn")?.addEventListener("click", () => {
-      soundEnabled = true;
-      playDingSound();
-      const btn = document.getElementById("enableSoundBtn");
-      btn.textContent = "Đã bật chuông báo đơn";
-      btn.classList.add("active");
-    });
-
-    document.getElementById("closeAlertBtn")?.addEventListener("click", () => {
-      document.getElementById("newOrderAlert").style.display = "none";
-    });
-
-    function showNewOrderBanner(order) {
-      const box = document.getElementById("newOrderAlert");
-      const text = document.getElementById("newOrderAlertText");
-      const money = (Number(order.totalPrice) || 0).toLocaleString("vi-VN") + "đ";
-
-      text.innerHTML = `
-        Đơn <strong>#${order.orderId || ""}</strong> • <strong>${order.tableCode || "Tại quán"}</strong><br/>
-        Khách: <strong>${order.customerName || "Khách lẻ"}</strong> — Tổng: <strong style="color:#fde047;">${money}</strong>
-      `;
-      box.style.display = "block";
-
-      if (navigator.vibrate) {
-        navigator.vibrate([200, 100, 200]);
-      }
-      playDingSound();
-
-      clearTimeout(alertTimer);
-      alertTimer = setTimeout(() => {
-        box.style.display = "none";
-      }, 8000);
+    function showOrderAlertBanner(message, isCancel = false) {
+      const banner = document.getElementById("orderAlertBanner");
+      const textEl = document.getElementById("orderAlertText");
+      textEl.textContent = message;
+      banner.classList.toggle("cancel-alert", isCancel);
+      banner.classList.add("show");
     }
 
-    const STATUS_LABEL = {
-      cho_xac_nhan_mon: ["Chờ xác nhận món", "check"],
-      khach_bao_da_ck: ["Khách báo đã CK", "paid"],
-      cho_thanh_toan: ["Đã duyệt món • Chờ QR", ""],
-      da_xac_nhan_pha: ["Đang pha chế", "paid"],
-      hoan_tat: ["Hoàn tất", "done"],
-      het_mon: ["Hết món / Đã hủy", "out"]
+    window.dismissAlertBanner = function() {
+      const banner = document.getElementById("orderAlertBanner");
+      banner.classList.remove("show");
+      banner.classList.remove("cancel-alert");
     };
 
-    const STATUS_PRIORITY = {
-      cho_xac_nhan_mon: 1,
-      khach_bao_da_ck: 2,
-      cho_thanh_toan: 3,
-      da_xac_nhan_pha: 4,
-      hoan_tat: 5,
-      het_mon: 6
-    };
-
-    function getOrderDate(docData) {
-      const ts = docData?.createdAt;
-      if (ts && typeof ts.toDate === "function") return ts.toDate();
-      if (ts && typeof ts.seconds === "number") return new Date(ts.seconds * 1000);
-      return new Date();
+    function formatVND(n) {
+      return Number(n || 0).toLocaleString("vi-VN") + "đ";
     }
 
     function getDateKey(dateObj) {
-      const y = dateObj.getFullYear();
-      const m = String(dateObj.getMonth() + 1).padStart(2, "0");
-      const d = String(dateObj.getDate()).padStart(2, "0");
-      return `${y}-${m}-${d}`;
+      const d = dateObj instanceof Date ? dateObj : new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
     }
 
-    function formatDateVN(dateKey) {
-      const [y, m, d] = dateKey.split("-");
-      return `${d}/${m}/${y}`;
+    function formatTimeLabel(dateObj) {
+      if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) return "Vừa xong";
+      return dateObj.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
     }
 
-    function compareOrdersForDisplay(a, b) {
-      const da = a.data();
-      const dbData = b.data();
-      const pa = STATUS_PRIORITY[da.status] ?? 3;
-      const pb = STATUS_PRIORITY[dbData.status] ?? 3;
-      if (pa !== pb) return pa - pb;
-      return getOrderDate(dbData).getTime() - getOrderDate(da).getTime();
-    }
+    window.updateOrderStatus = async function(orderId, nextStatus) {
+      try {
+        const patch = { status: nextStatus };
+        if (nextStatus === "cho_thanh_toan") patch.stockConfirmedAt = firebase.firestore.FieldValue.serverTimestamp();
+        if (nextStatus === "het_mon") patch.outOfStockAt = firebase.firestore.FieldValue.serverTimestamp();
+        if (nextStatus === "da_xac_nhan_pha") patch.paymentConfirmedAt = firebase.firestore.FieldValue.serverTimestamp();
+        if (nextStatus === "hoan_tat") patch.completedAt = firebase.firestore.FieldValue.serverTimestamp();
 
-    function renderActionsHtml(docId, status) {
-      if (status === "cho_xac_nhan_mon") {
+        await db.collection("orders").doc(orderId).update(patch);
+      } catch (err) {
+        console.error("Lỗi cập nhật đơn:", err);
+        alert("Không cập nhật được trạng thái đơn. Kiểm tra lại kết nối mạng.");
+      }
+    };
+
+    function renderActionsHtml(order) {
+      const st = order.status;
+      const id = order.id;
+
+      if (st === "khach_huy") {
+        return `<span style="font-size: 12.5px; font-weight: 700; color: #991b1b;">Đơn đã hủy — Không pha chế</span>`;
+      }
+      if (st === "cho_xac_nhan_mon") {
         return `
-          <div class="actions">
-            <button class="btn-approve" onclick="updateOrderStatus('${docId}', 'cho_thanh_toan')">Còn món • Mở QR</button>
-            <button class="btn-reject" onclick="updateOrderStatus('${docId}', 'het_mon')">Hết món</button>
-          </div>
+          <button type="button" class="btn btn-stock" onclick="updateOrderStatus('${id}', 'cho_thanh_toan')">Còn món • Mở QR</button>
+          <button type="button" class="btn btn-out" onclick="updateOrderStatus('${id}', 'het_mon')">Hết món</button>
         `;
       }
-      if (status === "het_mon") {
+      if (st === "cho_thanh_toan") {
         return `
-          <div class="actions">
-            <button class="btn-approve" onclick="updateOrderStatus('${docId}', 'cho_thanh_toan')">Mở lại QR cho khách</button>
-          </div>
+          <button type="button" class="btn btn-confirm" onclick="updateOrderStatus('${id}', 'da_xac_nhan_pha')">Đã nhận tiền • Pha</button>
+          <button type="button" class="btn btn-out" onclick="updateOrderStatus('${id}', 'het_mon')">Báo hết món</button>
         `;
       }
-      return `
-        <div class="actions">
-          <button class="btn-confirm" onclick="updateOrderStatus('${docId}', 'da_xac_nhan_pha')">Xác nhận tiền & Pha</button>
-          <button class="btn-done" onclick="updateOrderStatus('${docId}', 'hoan_tat')">Xong đơn</button>
-        </div>
-      `;
+      if (st === "khach_bao_da_ck") {
+        return `
+          <button type="button" class="btn btn-confirm" onclick="updateOrderStatus('${id}', 'da_xac_nhan_pha')">Xác nhận tiền & Pha</button>
+        `;
+      }
+      if (st === "da_xac_nhan_pha") {
+        return `
+          <button type="button" class="btn btn-done" onclick="updateOrderStatus('${id}', 'hoan_tat')">Xong đơn</button>
+        `;
+      }
+      return "";
     }
 
-    function renderOrderCard(doc) {
-      const d = doc.data();
-      const docId = d.orderId || doc.id;
-      const isDone = d.status === "hoan_tat" || d.status === "het_mon";
-      const isNewCheck = d.status === "cho_xac_nhan_mon";
-      const [label, cls] = STATUS_LABEL[d.status] || [d.status || "Mới", ""];
-      const itemsHtml = (d.items || [])
-        .map((i) => `<li>${i.qty}x ${i.name} (${(Number(i.subtotal) || 0).toLocaleString("vi-VN")}đ)</li>`)
+    function renderOrderCard(order) {
+      const [labelText, badgeClass] = STATUS_LABEL[order.status] || [order.status, "st-wait"];
+      const isDone = order.status === "hoan_tat" || order.status === "het_mon" || order.status === "khach_huy";
+      const itemsHtml = (order.items || [])
+        .map(i => `<div>• <strong>${i.qty}x</strong> ${i.name} (${formatVND(i.subtotal)})</div>`)
         .join("");
 
       return `
-        <div class="order-card ${isDone ? "is-done" : ""} ${isNewCheck ? "is-new-check" : ""}">
+        <div class="order-card ${isDone ? "done" : ""}">
           <div class="order-top">
-            <span>#${docId} • ${d.tableCode || "Tại quán"}</span>
-            <span class="badge ${cls}">${label}</span>
+            <div>
+              <div class="order-id">#${order.orderId || order.id}</div>
+              <div class="order-time">${formatTimeLabel(order.createdAtDate)} • ${order.tableCode || "Khách tại quán"}</div>
+            </div>
+            <span class="badge ${badgeClass}">${labelText}</span>
           </div>
-          <div><strong>Khách:</strong> ${d.customerName || "Khách lẻ"}</div>
-          <div><strong>Tổng tiền:</strong> <span style="color:#dc2626;font-weight:700;">${(Number(d.totalPrice) || 0).toLocaleString("vi-VN")}đ</span></div>
-          <div><strong>Nội dung CK:</strong> <code>${d.bank?.transferContent || ""}</code></div>
-          ${d.note ? `<div><strong>Ghi chú:</strong> ${d.note}</div>` : ""}
-          <ul>${itemsHtml}</ul>
-          ${renderActionsHtml(docId, d.status)}
+          <div class="order-meta">
+            <div>Khách: <strong>${order.customerName || "Khách lẻ"}</strong></div>
+            <div>Nội dung CK: <strong>${order.bank?.transferContent || ""}</strong></div>
+            ${order.note ? `<div>Ghi chú: <em style="color:#b45309;">${order.note}</em></div>` : ""}
+          </div>
+          <div class="order-items">${itemsHtml}</div>
+          <div class="order-total">
+            <span>Tổng cộng</span>
+            <span style="color:#dc2626;">${formatVND(order.totalPrice)}</span>
+          </div>
+          <div class="actions">${renderActionsHtml(order)}</div>
         </div>
       `;
     }
 
-    window.toggleHistoryGroup = function(dateKey) {
-      const el = document.getElementById("hist-" + dateKey);
-      if (!el) return;
-      const isOpen = el.classList.toggle("open");
-      if (isOpen) {
-        openHistoryKeys.add(dateKey);
+    function renderDashboard() {
+      const filterVal = document.getElementById("statusFilter").value;
+      const todayKey = getDateKey(new Date());
+
+      const filtered = allOrders.filter(o => filterVal === "ALL" || o.status === filterVal);
+      const todayOrders = filtered
+        .filter(o => o.dateKey === todayKey)
+        .sort((a, b) => {
+          const pa = STATUS_PRIORITY[a.status] || 99;
+          const pb = STATUS_PRIORITY[b.status] || 99;
+          if (pa !== pb) return pa - pb;
+          return (b.createdAtDate?.getTime() || 0) - (a.createdAtDate?.getTime() || 0);
+        });
+
+      const todayGrid = document.getElementById("todayOrdersGrid");
+      if (todayOrders.length === 0) {
+        todayGrid.innerHTML = `<div class="empty-box" style="grid-column: 1 / -1;">Chưa có đơn hàng nào hôm nay.</div>`;
       } else {
-        openHistoryKeys.delete(dateKey);
+        todayGrid.innerHTML = todayOrders.map(renderOrderCard).join("");
       }
-    };
 
-    if (!firebase.apps.length) {
-      firebase.initializeApp(firebaseConfig);
-    }
-    const db = firebase.firestore();
+      const allTodayCount = allOrders.filter(o => o.dateKey === todayKey).length;
+      const todayValidRevenue = allOrders
+        .filter(o => o.dateKey === todayKey && (o.status === "da_xac_nhan_pha" || o.status === "hoan_tat"))
+        .reduce((sum, o) => sum + Number(o.totalPrice || 0), 0);
 
-    window.updateOrderStatus = function(orderId, nextStatus) {
-      if (!orderId) return;
-      db.collection("orders").doc(orderId).update({ status: nextStatus }).catch((err) => {
-        console.error("Lỗi cập nhật trạng thái đơn:", err);
+      document.getElementById("todaySummary").textContent =
+        `${allTodayCount} đơn • Đã xác nhận/Xong: ${formatVND(todayValidRevenue)}`;
+
+      const pastOrders = filtered.filter(o => o.dateKey !== todayKey);
+      const groupedByDate = {};
+      pastOrders.forEach(o => {
+        if (!groupedByDate[o.dateKey]) groupedByDate[o.dateKey] = [];
+        groupedByDate[o.dateKey].push(o);
       });
-    };
+
+      const historyContainer = document.getElementById("historyContainer");
+      const sortedDates = Object.keys(groupedByDate).sort((a, b) => b.localeCompare(a));
+
+      if (sortedDates.length === 0) {
+        historyContainer.innerHTML = `<div class="empty-box">Chưa có lịch sử các ngày trước.</div>`;
+      } else {
+        historyContainer.innerHTML = sortedDates.map(dateKey => {
+          const list = groupedByDate[dateKey].sort(
+            (a, b) => (b.createdAtDate?.getTime() || 0) - (a.createdAtDate?.getTime() || 0)
+          );
+          const groupTotal = list
+            .filter(o => o.status === "da_xac_nhan_pha" || o.status === "hoan_tat")
+            .reduce((s, o) => s + Number(o.totalPrice || 0), 0);
+
+          return `
+            <div class="history-group">
+              <div class="history-header" onclick="this.parentElement.classList.toggle('open')">
+                <span>Ngày ${dateKey} (${list.length} đơn)</span>
+                <span>Doanh thu xác nhận: ${formatVND(groupTotal)}</span>
+              </div>
+              <div class="history-body">
+                <div class="orders-grid">${list.map(renderOrderCard).join("")}</div>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+    }
+
+    document.getElementById("statusFilter").addEventListener("change", renderDashboard);
 
     db.collection("orders")
       .orderBy("createdAt", "desc")
       .onSnapshot((snapshot) => {
-        const container = document.getElementById("ordersList");
-        const historySection = document.getElementById("historySection");
-        const historyGroupsEl = document.getElementById("historyGroups");
-        const todaySummaryEl = document.getElementById("todaySummary");
-        const todayLabelEl = document.getElementById("todayLabel");
+        document.getElementById("syncStatus").textContent =
+          "Đã đồng bộ realtime • Cập nhật lúc " + new Date().toLocaleTimeString("vi-VN");
 
-        if (!isFirstLoad) {
+        if (!isInitialSnapshot) {
           snapshot.docChanges().forEach((change) => {
-            if (change.type === "added") {
-              showNewOrderBanner(change.doc.data());
+            const data = change.doc.data() || {};
+            const orderCode = data.orderId || change.doc.id;
+            if (change.type === "added" && data.status === "cho_xac_nhan_mon") {
+              playDingSound();
+              showOrderAlertBanner(
+                `Đơn mới #${orderCode} (${data.tableCode || "Khách tại quán"}) - ${formatVND(data.totalPrice)}`
+              );
+            } else if (change.type === "modified" && data.status === "khach_huy") {
+              if (!notifiedCancelIds.has(change.doc.id)) {
+                notifiedCancelIds.add(change.doc.id);
+                playDingSound();
+                showOrderAlertBanner(
+                  `KHÁCH ĐÃ HỦY ĐƠN #${orderCode} (${data.tableCode || "Khách tại quán"}) — Ngừng pha chế!`,
+                  true
+                );
+              }
             }
           });
-        } else {
-          isFirstLoad = false;
         }
 
-        const todayKey = getDateKey(new Date());
-        todayLabelEl.textContent = `Đơn hôm nay (${formatDateVN(todayKey)})`;
-
-        if (snapshot.empty) {
-          container.innerHTML = `<div class="empty-box">Chưa có đơn hàng nào hôm nay.</div>`;
-          historySection.style.display = "none";
-          todaySummaryEl.textContent = "Hôm nay: 0 đơn • 0đ";
-          return;
-        }
-
-        const todayDocs = [];
-        const historyByDate = new Map();
-
-        snapshot.docs.forEach((doc) => {
+        allOrders = snapshot.docs.map((doc) => {
           const d = doc.data();
-          const dateKey = getDateKey(getOrderDate(d));
-          if (dateKey === todayKey) {
-            todayDocs.push(doc);
-          } else {
-            if (!historyByDate.has(dateKey)) {
-              historyByDate.set(dateKey, []);
-            }
-            historyByDate.get(dateKey).push(doc);
-          }
+          const createdAtDate = d.createdAt && typeof d.createdAt.toDate === "function"
+            ? d.createdAt.toDate()
+            : new Date();
+          return {
+            id: doc.id,
+            ...d,
+            createdAtDate,
+            dateKey: getDateKey(createdAtDate)
+          };
         });
 
-        let todayRevenue = 0;
-        todayDocs.forEach((doc) => {
-          const d = doc.data();
-          if (d.status === "da_xac_nhan_pha" || d.status === "hoan_tat") {
-            todayRevenue += Number(d.totalPrice) || 0;
-          }
-        });
-        todaySummaryEl.textContent = `Hôm nay: ${todayDocs.length} đơn • Đã xác nhận: ${todayRevenue.toLocaleString("vi-VN")}đ`;
-
-        todayDocs.sort(compareOrdersForDisplay);
-        if (todayDocs.length === 0) {
-          container.innerHTML = `<div class="empty-box">Chưa có đơn nào trong hôm nay. Đơn cũ đã nằm ở mục Lịch sử bên dưới.</div>`;
-        } else {
-          container.innerHTML = todayDocs.map(renderOrderCard).join("");
-        }
-
-        const sortedHistoryDates = [...historyByDate.keys()].sort((a, b) => b.localeCompare(a));
-        if (sortedHistoryDates.length === 0) {
-          historySection.style.display = "none";
-          historyGroupsEl.innerHTML = "";
-        } else {
-          historySection.style.display = "block";
-          historyGroupsEl.innerHTML = sortedHistoryDates.map((dateKey) => {
-            const groupDocs = historyByDate.get(dateKey).sort(compareOrdersForDisplay);
-            const groupTotal = groupDocs.reduce((sum, doc) => sum + (Number(doc.data().totalPrice) || 0), 0);
-            const isOpen = openHistoryKeys.has(dateKey);
-
-            return `
-              <div id="hist-${dateKey}" class="history-group ${isOpen ? "open" : ""}">
-                <button type="button" class="history-toggle" onclick="toggleHistoryGroup('${dateKey}')">
-                  <span>Ngày ${formatDateVN(dateKey)} (${groupDocs.length} đơn)</span>
-                  <span>${groupTotal.toLocaleString("vi-VN")}đ • ${isOpen ? "Thu gọn ▲" : "Xem ▼"}</span>
-                </button>
-                <div class="history-body">
-                  <div class="orders-grid">
-                    ${groupDocs.map(renderOrderCard).join("")}
-                  </div>
-                </div>
-              </div>
-            `;
-          }).join("");
-        }
+        isInitialSnapshot = false;
+        renderDashboard();
       }, (err) => {
-        console.error("Lỗi đọc đơn Firestore:", err);
-        document.getElementById("ordersList").innerHTML =
-          `<div class="empty-box">Chưa kết nối được Firestore (kiểm tra lại <code>firebaseConfig</code> hoặc Firestore Rules).</div>`;
+        console.error("Lỗi lắng nghe Firestore:", err);
+        document.getElementById("syncStatus").textContent = "Lỗi kết nối Firestore — Kiểm tra lại cấu hình.";
       });
   </script>
 </body>
