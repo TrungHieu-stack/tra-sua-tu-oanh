@@ -627,15 +627,20 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
 
   function attachDeliveryPayload(data) {
     const info = collectFulfillmentInfo();
+    const isDelivery = info.orderType === "dat_hang";
     return Object.assign({}, data, {
       orderType: info.orderType,
       orderTypeLabel: info.orderTypeLabel,
+      receiverName: isDelivery ? info.receiverName : "",
       customerName:
-        info.orderType === "dat_hang" && info.receiverName
+        isDelivery && info.receiverName
           ? info.receiverName
           : data.customerName || "",
-      deliveryAddress: info.orderType === "dat_hang" ? info.address : "",
-      contactPhone: info.orderType === "dat_hang" ? info.phone : ""
+      tableCode: isDelivery
+        ? "Khách đặt hàng"
+        : data.tableCode || "Khách tại quán",
+      deliveryAddress: isDelivery ? info.address : "",
+      contactPhone: isDelivery ? info.phone : ""
     });
   }
 

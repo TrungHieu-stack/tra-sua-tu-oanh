@@ -191,6 +191,21 @@
     .st-out { background: #fee2e2; color: #991b1b; }
 
     .order-meta { margin-top: 8px; font-size: 13.5px; line-height: 1.5; }
+    .delivery-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #fff7ed;
+      border: 1px solid #fdba74;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #7c2d12;
+    }
+    .delivery-box-title {
+      font-weight: 800;
+      color: #c2410c;
+      margin-bottom: 2px;
+    }
     .order-items {
       margin-top: 10px;
       padding-top: 8px;
@@ -527,26 +542,124 @@
       return "";
     }
 
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function normalizePlainLower(value) {
+      return String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "D")
+        .trim()
+        .toLowerCase();
+    }
+
+    function parseDeliveryNote(note) {
+      const match = String(note || "").match(
+        /\[Giao hàng\s*-\s*([^\]]+?)\s*-\s*SĐT:\s*([^\]]+?)\s*-\s*ĐC:\s*([^\]]+)\]/i
+      );
+      if (!match) {
+        return { receiverName: "", contactPhone: "", deliveryAddress: "" };
+      }
+      return {
+        receiverName: match[1].trim(),
+        contactPhone: match[2].trim(),
+        deliveryAddress: match[3].trim()
+      };
+    }
+
+    function extractDeliveryInfo(order) {
+      const o = order || {};
+      const parsedFromNote = parseDeliveryNote(o.note);
+      const receiverName = String(
+        o.receiverName || parsedFromNote.receiverName || o.customerName || ""
+      ).trim();
+      const contactPhone = String(
+        o.contactPhone || o.phone || parsedFromNote.contactPhone || ""
+      ).trim();
+      const deliveryAddress = String(
+        o.deliveryAddress || o.address || parsedFromNote.deliveryAddress || ""
+      ).trim();
+
+      const rawType = normalizePlainLower(o.orderType || o.type);
+      const rawTypeLabel = normalizePlainLower(o.orderTypeLabel);
+      const rawTable = normalizePlainLower(o.tableCode);
+      const rawNote = normalizePlainLower(o.note);
+
+      const isDelivery =
+        rawType === "dat_hang" ||
+        rawType === "giao_hang" ||
+        rawType === "mang_di" ||
+        Boolean(deliveryAddress || contactPhone) ||
+        rawTypeLabel.includes("dat hang") ||
+        rawTypeLabel.includes("giao nhanh") ||
+        rawTypeLabel.includes("giao hang") ||
+        rawTypeLabel.includes("mang di") ||
+        rawTable.includes("dat hang") ||
+        rawTable.includes("giao hang") ||
+        rawTable.includes("mang di") ||
+        rawNote.includes("giao hang") ||
+        rawNote.includes("dat hang") ||
+        rawNote.includes("mang di");
+
+      return {
+        isDelivery,
+        receiverName,
+        contactPhone,
+        deliveryAddress
+      };
+    }
+
+    function getOrderChannelLabel(order) {
+      const info = extractDeliveryInfo(order);
+      if (info.isDelivery) {
+        return "Khách đặt hàng";
+      }
+      return order && order.tableCode ? order.tableCode : "Khách tại quán";
+    }
+
     function renderOrderCard(order) {
       const [labelText, badgeClass] = STATUS_LABEL[order.status] || [order.status, "st-wait"];
       const isDone = order.status === "hoan_tat" || order.status === "het_mon" || order.status === "khach_huy";
+      const channelLabel = getOrderChannelLabel(order);
+      const deliveryInfo = extractDeliveryInfo(order);
       const itemsHtml = (order.items || [])
-        .map(i => `<div>• <strong>${i.qty}x</strong> ${i.name} (${formatVND(i.subtotal)})</div>`)
+        .map(i => `<div>• <strong>${i.qty}x</strong> ${escapeHtml(i.name)} (${formatVND(i.subtotal)})</div>`)
         .join("");
+
+      const deliveryHtml =
+        deliveryInfo.isDelivery || deliveryInfo.contactPhone || deliveryInfo.deliveryAddress
+          ? `
+            <div class="delivery-box">
+              <div class="delivery-box-title">Thông tin giao hàng</div>
+              <div>Người đặt: <strong>${escapeHtml(deliveryInfo.receiverName || order.customerName || "Khách lẻ")}</strong></div>
+              ${deliveryInfo.contactPhone ? `<div>SĐT: <strong><a href="tel:${escapeHtml(deliveryInfo.contactPhone)}" style="color:#9a3412;text-decoration:none;">${escapeHtml(deliveryInfo.contactPhone)}</a></strong></div>` : ""}
+              ${deliveryInfo.deliveryAddress ? `<div>Địa chỉ: <strong>${escapeHtml(deliveryInfo.deliveryAddress)}</strong></div>` : ""}
+            </div>
+          `
+          : "";
 
       return `
         <div class="order-card ${isDone ? "done" : ""}">
           <div class="order-top">
             <div>
-              <div class="order-id">#${order.orderId || order.id}</div>
-              <div class="order-time">${formatTimeLabel(order.createdAtDate)} • ${order.tableCode || "Khách tại quán"}</div>
+              <div class="order-id">#${escapeHtml(order.orderId || order.id)}</div>
+              <div class="order-time">${formatTimeLabel(order.createdAtDate)} • ${escapeHtml(channelLabel)}</div>
             </div>
             <span class="badge ${badgeClass}">${labelText}</span>
           </div>
           <div class="order-meta">
-            <div>Khách: <strong>${order.customerName || "Khách lẻ"}</strong></div>
-            <div>Nội dung CK: <strong>${order.bank?.transferContent || ""}</strong></div>
-            ${order.note ? `<div>Ghi chú: <em style="color:#b45309;">${order.note}</em></div>` : ""}
+            <div>Khách: <strong>${escapeHtml(order.customerName || "Khách lẻ")}</strong></div>
+            <div>Nội dung CK: <strong>${escapeHtml(order.bank?.transferContent || "")}</strong></div>
+            ${order.note ? `<div>Ghi chú: <em style="color:#b45309;">${escapeHtml(order.note)}</em></div>` : ""}
+            ${deliveryHtml}
           </div>
           <div class="order-items">${itemsHtml}</div>
           <div class="order-total">
@@ -638,14 +751,14 @@
             if (change.type === "added" && data.status === "cho_xac_nhan_mon") {
               playDingSound();
               showOrderAlertBanner(
-                `Đơn mới #${orderCode} (${data.tableCode || "Khách tại quán"}) - ${formatVND(data.totalPrice)}`
+                `Đơn mới #${orderCode} (${getOrderChannelLabel(data)}) - ${formatVND(data.totalPrice)}`
               );
             } else if (change.type === "modified" && data.status === "khach_huy") {
               if (!notifiedCancelIds.has(change.doc.id)) {
                 notifiedCancelIds.add(change.doc.id);
                 playDingSound();
                 showOrderAlertBanner(
-                  `KHÁCH ĐÃ HỦY ĐƠN #${orderCode} (${data.tableCode || "Khách tại quán"}) — Ngừng pha chế!`,
+                  `KHÁCH ĐÃ HỦY ĐƠN #${orderCode} (${getOrderChannelLabel(data)}) — Ngừng pha chế!`,
                   true
                 );
               }
