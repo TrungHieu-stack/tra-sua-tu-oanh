@@ -756,3 +756,107 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     ensureOrderModeUI();
   }
 })();
+
+// ============================================================================
+// PHẦN 6: CHUYỂN NÚT "GỬI ĐƠN" THÀNH "ĐÃ GỬI ĐƠN VÀ CHỜ THANH TOÁN" KHI MỞ QR
+// ============================================================================
+(function initQrWaitingPaymentState() {
+  const WAITING_BADGE_ID = "tuoanhWaitingPaymentBadge";
+
+  // Tìm khối chứa mã QR / thông tin chuyển khoản đang hiển thị trong modal
+  function findQrContainer(root) {
+    const scope = root || document.body;
+    const candidates = Array.from(scope.querySelectorAll("div, section"));
+    return candidates.find((el) => {
+      if (el.id === WAITING_BADGE_ID || el.closest(`#${WAITING_BADGE_ID}`)) return false;
+      const text = String(el.textContent || "");
+      const hasQrText =
+        text.includes("Quét mã QR để thanh toán") ||
+        text.includes("Tôi đã chuyển khoản") ||
+        text.includes("Đã báo chuyển khoản");
+      const hasQrImg = Boolean(el.querySelector("img[src*='qr'], img[alt*='QR'], canvas"));
+      const style = window.getComputedStyle(el);
+      const isVisible =
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        el.offsetHeight > 40;
+      return isVisible && (hasQrText || hasQrImg);
+    });
+  }
+
+  // Tìm nút "Gửi đơn để quán kiểm tra món"
+  function findSubmitOrderButton(root) {
+    const scope = root || document.body;
+    const buttons = Array.from(scope.querySelectorAll("button"));
+    return buttons.find((btn) => {
+      if (btn.id === "tuoanhThankYouCloseBtn") return false;
+      const txt = String(btn.textContent || "").trim().toLowerCase();
+      return txt.includes("gửi đơn để quán kiểm tra món") || txt === "gửi đơn";
+    });
+  }
+
+  // Ẩn nút gửi đơn và hiện dòng "Đã gửi đơn và chờ thanh toán" khi mã QR mở
+  function syncQrWaitingPaymentUI() {
+    const qrBox = findQrContainer(document.body);
+    const submitBtn = findSubmitOrderButton(document.body);
+    let waitingBadge = document.getElementById(WAITING_BADGE_ID);
+
+    if (qrBox) {
+      if (submitBtn) {
+        submitBtn.style.display = "none";
+      }
+
+      if (!waitingBadge) {
+        waitingBadge = document.createElement("div");
+        waitingBadge.id = WAITING_BADGE_ID;
+        waitingBadge.style.cssText = [
+          "width: 100%",
+          "padding: 12px 14px",
+          "margin: 10px 0 6px",
+          "border-radius: 10px",
+          "background: #fff7ed",
+          "border: 1.5px solid #fdba74",
+          "color: #c2410c",
+          "font-size: 14px",
+          "font-weight: 700",
+          "text-align: center",
+          "line-height: 1.45"
+        ].join(";");
+        waitingBadge.textContent = "Đã gửi đơn và chờ thanh toán";
+
+        if (submitBtn && submitBtn.parentNode) {
+          submitBtn.parentNode.insertBefore(waitingBadge, submitBtn.nextSibling);
+        } else if (qrBox.parentNode) {
+          qrBox.parentNode.insertBefore(waitingBadge, qrBox);
+        }
+      }
+
+      waitingBadge.style.display = "block";
+    } else {
+      if (waitingBadge) {
+        waitingBadge.style.display = "none";
+      }
+      if (submitBtn) {
+        submitBtn.style.display = "";
+      }
+    }
+  }
+
+  // Theo dõi thay đổi giao diện để cập nhật ngay lập tức khi khung QR xuất hiện hoặc ẩn đi
+  const qrObserver = new MutationObserver(() => {
+    syncQrWaitingPaymentUI();
+  });
+
+  qrObserver.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["style", "class"]
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", syncQrWaitingPaymentUI);
+  } else {
+    syncQrWaitingPaymentUI();
+  }
+})();
