@@ -48,7 +48,6 @@
   <header class="shop-header">
     <div class="shop-top">
       <div class="shop-name">Trà Sữa Tú Oanh</div>
-      <div id="tableBadge" class="table-pill">Bàn: Khách tại quán</div>
     </div>
     <div class="shop-meta">
       <span>Thơm ngon mỗi ngày • Pha chế từ tâm</span>
@@ -219,7 +218,10 @@
 
     const urlParams = new URLSearchParams(window.location.search);
     const tableCode = urlParams.get("ban") || "Khách tại quán";
-    document.getElementById("tableBadge").textContent = "Bàn: " + tableCode;
+    const tableBadgeEl = document.getElementById("tableBadge");
+    if (tableBadgeEl) {
+      tableBadgeEl.textContent = "Bàn: " + tableCode;
+    }
 
     const welcomePopup = document.getElementById("welcomePopup");
     const dontShowCheck = document.getElementById("dontShowAgainCheck");
@@ -251,8 +253,15 @@
         .trim();
     }
 
+    function sanitizeCustomerName(name) {
+      return String(name || "")
+        .replace(/\s*\|\s*\[Giao hàng\s*-[^\]]*\]/gi, "")
+        .replace(/\[Giao hàng\s*-[^\]]*\]/gi, "")
+        .trim();
+    }
+
     function applyCustomerName(name) {
-      const cleanName = (name || "").trim();
+      const cleanName = sanitizeCustomerName(name);
       if (cleanName) {
         localStorage.setItem(CUSTOMER_NAME_KEY, cleanName);
       } else {
@@ -275,20 +284,20 @@
     }
 
     function getAvailableCustomerName() {
-      const typedName = (welcomeCustomerInput.value || "").trim();
+      const typedName = sanitizeCustomerName(welcomeCustomerInput.value);
       if (typedName) return typedName;
-      return (localStorage.getItem(CUSTOMER_NAME_KEY) || "").trim();
+      return sanitizeCustomerName(localStorage.getItem(CUSTOMER_NAME_KEY) || "");
     }
 
     applyCustomerName(localStorage.getItem(CUSTOMER_NAME_KEY) || "");
 
     welcomeCustomerInput.addEventListener("input", (e) => {
-      const val = e.target.value;
-      if (val.trim()) {
-        localStorage.setItem(CUSTOMER_NAME_KEY, val.trim());
+      const val = sanitizeCustomerName(e.target.value);
+      if (val) {
+        localStorage.setItem(CUSTOMER_NAME_KEY, val);
         headerCustomerEl.style.display = "inline";
-        headerCustomerEl.querySelector("strong").textContent = val.trim();
-        modalCustomerInput.value = val.trim();
+        headerCustomerEl.querySelector("strong").textContent = val;
+        modalCustomerInput.value = val;
         welcomeNameError.style.display = "none";
       } else {
         localStorage.removeItem(CUSTOMER_NAME_KEY);
@@ -363,6 +372,9 @@
         }
       });
       document.getElementById("orderNoteInput").value = "";
+      if (typeof window.resetTuoanhFulfillmentMode === "function") {
+        window.resetTuoanhFulfillmentMode();
+      }
       updateCartBar();
     }
 
@@ -545,6 +557,9 @@
         ctrlEl.innerHTML = renderItemQtyControls(itemId, nextQty);
       }
       updateCartBar();
+      if (document.getElementById("cartModal")?.classList.contains("show")) {
+        renderCartModalItems();
+      }
     };
 
     function getCartTotals() {
@@ -724,20 +739,49 @@
       });
     }
 
-    const cartModal = document.getElementById("cartModal");
-    document.getElementById("openCartBtn").addEventListener("click", () => {
+    function renderCartModalItems() {
       const listEl = document.getElementById("cartItemsList");
       const entries = Object.values(cart);
-      listEl.innerHTML = entries.map(({ item, qty }) => `
+      const { totalQty, totalPrice } = getCartTotals();
+
+      if (entries.length === 0) {
+        listEl.innerHTML = `<div class="cart-empty-msg">Chưa có món nào trong đơn. Vui lòng chọn thêm món.</div>`;
+        if (!hasSubmittedOrder && confirmBtn) {
+          confirmBtn.disabled = true;
+        }
+        return;
+      }
+
+      const rowsHtml = entries.map(({ item, qty }) => `
         <div class="cart-item-line">
-          <span>${qty}x ${item.name}</span>
-          <strong>${formatVND(item.price * qty)}</strong>
+          <span class="cart-item-name">${qty}x ${item.name}</span>
+          <div class="cart-item-actions">
+            ${!hasSubmittedOrder ? `<button type="button" class="qty-btn cart-minus-btn" onclick="changeQty('${item.id}', -1)" aria-label="Giảm ${item.name}" title="Giảm / xóa món">-</button>` : ""}
+            <strong>${formatVND(item.price * qty)}</strong>
+          </div>
         </div>
       `).join("");
-      modalCustomerInput.value = localStorage.getItem(CUSTOMER_NAME_KEY) || "";
+
+      listEl.innerHTML = `
+        ${rowsHtml}
+        <div class="cart-total-line">
+          <span>Tổng cộng (${totalQty} món)</span>
+          <span>${formatVND(totalPrice)}</span>
+        </div>
+      `;
+
+      if (!hasSubmittedOrder && confirmBtn) {
+        confirmBtn.disabled = false;
+      }
+    }
+
+    const cartModal = document.getElementById("cartModal");
+    document.getElementById("openCartBtn").addEventListener("click", () => {
+      modalCustomerInput.value = sanitizeCustomerName(localStorage.getItem(CUSTOMER_NAME_KEY) || "");
       hasSubmittedOrder = false;
       hasReportedPaid = false;
       resetOrderBoxes();
+      renderCartModalItems();
       cartModal.classList.add("show");
     });
 
@@ -760,7 +804,7 @@
       const { totalPrice } = getCartTotals();
       if (totalPrice <= 0) return;
 
-      const customerName = modalCustomerInput.value.trim() || "Khách lẻ";
+      const customerName = sanitizeCustomerName(modalCustomerInput.value) || "Khách lẻ";
       applyCustomerName(modalCustomerInput.value);
 
       const note = document.getElementById("orderNoteInput").value.trim();
@@ -817,6 +861,7 @@
         hasReportedPaid = false;
 
         resetOrderBoxes();
+        renderCartModalItems();
         document.getElementById("waitingShopBox").style.display = "block";
         watchOrderStatus(orderCode, qrUrl, `
           Ngân hàng: <strong>${BANK_CONFIG.bankName} - ${BANK_CONFIG.accountNo}</strong> (${BANK_CONFIG.accountName})<br/>

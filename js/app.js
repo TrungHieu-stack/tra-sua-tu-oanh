@@ -413,12 +413,22 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     );
   }
 
+  function sanitizeCustomerName(str) {
+    return String(str || "")
+      .replace(/\s*\|\s*\[Giao hàng\s*-[^\]]*\]/gi, "")
+      .replace(/\[Giao hàng\s*-[^\]]*\]/gi, "")
+      .trim();
+  }
+
   function findNoteInput(container) {
     if (!container) return null;
     return (
-      container.querySelector(".note-input") ||
-      Array.from(container.querySelectorAll("input, textarea")).find((inp) =>
-        String(inp.placeholder || "").toLowerCase().includes("ghi chú")
+      container.querySelector("#orderNoteInput") ||
+      Array.from(container.querySelectorAll("input, textarea")).find(
+        (inp) =>
+          inp.id !== "customerNameInput" &&
+          !inp.id.startsWith("tuoanhShip") &&
+          String(inp.placeholder || "").toLowerCase().includes("ghi chú")
       ) ||
       null
     );
@@ -544,17 +554,33 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
 
       shipDetails.style.display = isDelivery ? "block" : "none";
 
-      if (isDelivery && shipNameInput && existingNameInput && !shipNameInput.value.trim()) {
-        shipNameInput.value = existingNameInput.value.trim();
+      if (existingNameInput) {
+        const cleanExisting = sanitizeCustomerName(existingNameInput.value);
+        if (existingNameInput.value !== cleanExisting) {
+          existingNameInput.value = cleanExisting;
+        }
+        if (isDelivery && shipNameInput && !shipNameInput.value.trim()) {
+          shipNameInput.value = cleanExisting;
+        }
       }
     }
+
+    window.resetTuoanhFulfillmentMode = function () {
+      const addrEl = box.querySelector("#tuoanhShipAddress");
+      const phoneEl = box.querySelector("#tuoanhShipPhone");
+      if (shipNameInput) shipNameInput.value = "";
+      if (addrEl) addrEl.value = "";
+      if (phoneEl) phoneEl.value = "";
+      applyMode("tai_quan");
+    };
 
     btnTaiQuan.addEventListener("click", () => applyMode("tai_quan"));
     btnDatHang.addEventListener("click", () => applyMode("dat_hang"));
 
     if (shipNameInput && existingNameInput) {
       shipNameInput.addEventListener("input", () => {
-        existingNameInput.value = shipNameInput.value;
+        const cleanShipName = sanitizeCustomerName(shipNameInput.value);
+        existingNameInput.value = cleanShipName;
         existingNameInput.dispatchEvent(new Event("input", { bubbles: true }));
       });
     }
@@ -567,11 +593,13 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     const addrEl = document.getElementById("tuoanhShipAddress");
     const phoneEl = document.getElementById("tuoanhShipPhone");
 
-    const receiverName = nameEl
-      ? nameEl.value.trim()
-      : existingNameInput
-        ? existingNameInput.value.trim()
-        : "";
+    const receiverName = sanitizeCustomerName(
+      nameEl
+        ? nameEl.value
+        : existingNameInput
+          ? existingNameInput.value
+          : ""
+    );
     const address = addrEl ? addrEl.value.trim() : "";
     const phone = phoneEl ? phoneEl.value.trim() : "";
 
@@ -607,19 +635,8 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     const container = getOrderModalContainer();
     const existingNameInput = findExistingNameInput(container);
     if (existingNameInput) {
-      existingNameInput.value = info.receiverName;
+      existingNameInput.value = sanitizeCustomerName(info.receiverName);
       existingNameInput.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-
-    const noteInput = findNoteInput(container);
-    if (noteInput) {
-      const summary = `[Giao hàng - ${info.receiverName} - SĐT: ${info.phone} - ĐC: ${info.address}]`;
-      if (!noteInput.value.includes(summary)) {
-        noteInput.value = noteInput.value.trim()
-          ? `${noteInput.value.trim()} | ${summary}`
-          : summary;
-        noteInput.dispatchEvent(new Event("input", { bubbles: true }));
-      }
     }
 
     return true;

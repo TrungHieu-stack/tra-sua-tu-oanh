@@ -371,9 +371,47 @@ body {
 .cart-item-line {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   padding: 8px 0;
   border-bottom: 1px dashed #eee;
   font-size: 14px;
+}
+
+.cart-item-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.cart-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cart-minus-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.cart-total-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0 4px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #ee4d2d;
+}
+
+.cart-empty-msg {
+  padding: 12px 0;
+  text-align: center;
+  color: #777;
+  font-size: 13.5px;
 }
 
 .note-input {
