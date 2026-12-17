@@ -218,10 +218,6 @@
 
     const urlParams = new URLSearchParams(window.location.search);
     const tableCode = urlParams.get("ban") || "Khách tại quán";
-    const tableBadgeEl = document.getElementById("tableBadge");
-    if (tableBadgeEl) {
-      tableBadgeEl.textContent = "Bàn: " + tableCode;
-    }
 
     const welcomePopup = document.getElementById("welcomePopup");
     const dontShowCheck = document.getElementById("dontShowAgainCheck");

@@ -435,6 +435,10 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
   }
 
   function mountFulfillmentControls() {
+    const tableBadgeEl = document.getElementById("tableBadge");
+    if (tableBadgeEl) {
+      tableBadgeEl.remove();
+    }
     const container = getOrderModalContainer();
     if (!container || container.querySelector("#tuoanhFulfillmentBox")) return;
 
@@ -525,6 +529,14 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
             box-sizing: border-box;
           "
         />
+        <div style="
+          margin-top: 8px;
+          font-size: 12px;
+          color: #666;
+          line-height: 1.45;
+        ">
+          (Ghi chú: nếu gấp hoặc gặp sự cố liên hệ hotline <a href="tel:0333955323" style="color: #ee4d2d; font-weight: 700; text-decoration: none;">0333955323</a>)
+        </div>
       </div>
     `;
 

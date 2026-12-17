@@ -135,14 +135,9 @@ body {
   color: #ee4d2d;
 }
 
-.table-pill {
-  background: #fff1ec;
-  color: #ee4d2d;
-  font-weight: 700;
-  font-size: 12px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  white-space: nowrap;
+.table-pill,
+#tableBadge {
+  display: none !important;
 }
 
 .shop-meta {
