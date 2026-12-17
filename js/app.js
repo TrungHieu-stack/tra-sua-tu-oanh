@@ -1,18 +1,25 @@
 const AUTO_CANCEL_MINUTES = 30;
 const AUTO_CANCEL_MS = AUTO_CANCEL_MINUTES * 60 * 1000;
 
-// Đổi các trạng thái dưới đây cho khớp với giá trị quán cập nhật ở admin.html
-const ORDER_SENT_STATUSES = [
+const ORDER_COMPLETED_STATUSES = [
+  "hoan_tat",
   "da_gui_mon",
   "da_giao",
-  "hoan_tat",
   "completed"
+];
+
+const ORDER_PENDING_STATUSES = [
+  "cho_xac_nhan",
+  "pending",
+  "waiting"
 ];
 
 let autoCancelIntervalId = null;
 let latestOrderSnapshotData = null;
 let latestOrderId = null;
 let thankYouTimeoutId = null;
+let thankYouModalElement = null;
+let isOrderListenerHooked = false;
 
 function getOrderCreatedTimeMs(orderData) {
   if (!orderData) return null;
@@ -36,19 +43,121 @@ function stopAutoCancelWatcher() {
   }
 }
 
+function resetTrackedOrderState() {
+  stopAutoCancelWatcher();
+  latestOrderId = null;
+  latestOrderSnapshotData = null;
+}
+
 function closeActiveOrderModals() {
-  document.querySelectorAll(".modal-backdrop.show, .modal-backdrop").forEach((backdrop) => {
+  document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+    if (backdrop.id === "orderThankYouModal") return;
     backdrop.classList.remove("show");
     backdrop.style.display = "none";
   });
 
-  // Đổi ID dưới đây nếu hộp chờ của Hiếu đặt tên khác
   const waitingBox = document.getElementById("waitingShopBox");
-  if (waitingBox) waitingBox.style.display = "none";
+  if (waitingBox) {
+    waitingBox.style.display = "none";
+  }
+}
+
+function ensureThankYouModal() {
+  if (thankYouModalElement) return thankYouModalElement;
+
+  const modal = document.createElement("div");
+  modal.id = "orderThankYouModal";
+  modal.className = "modal-backdrop";
+  modal.style.cssText = [
+    "position: fixed",
+    "inset: 0",
+    "background: rgba(0, 0, 0, 0.62)",
+    "display: none",
+    "align-items: center",
+    "justify-content: center",
+    "padding: 18px",
+    "z-index: 1200"
+  ].join(";");
+
+  modal.innerHTML = `
+    <div style="
+      width: 100%;
+      max-width: 390px;
+      background: #ffffff;
+      border-radius: 18px;
+      padding: 24px 20px;
+      text-align: center;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+    ">
+      <div style="
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 12px;
+        border-radius: 50%;
+        background: #dcfce7;
+        color: #16a34a;
+        font-size: 30px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      ">✓</div>
+      <div id="tuoanhThankYouTitle" style="
+        font-size: 20px;
+        font-weight: 800;
+        color: #16a34a;
+        margin-bottom: 8px;
+      ">Cảm ơn bạn đã đặt món!</div>
+      <div id="tuoanhThankYouMessage" style="
+        font-size: 14px;
+        color: #374151;
+        line-height: 1.55;
+        margin-bottom: 18px;
+      ">Trà Sữa Tú Oanh đã hoàn tất đơn hàng của bạn. Chúc bạn thưởng thức ngon miệng nhé!</div>
+      <button id="tuoanhThankYouCloseBtn" type="button" style="
+        width: 100%;
+        border: none;
+        border-radius: 10px;
+        background: #ee4d2d;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 700;
+        padding: 12px 16px;
+        cursor: pointer;
+      ">Đã hiểu</button>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  const closeBtn = modal.querySelector("#tuoanhThankYouCloseBtn");
+  closeBtn.addEventListener("click", () => {
+    hideThankYouModal();
+  });
+
+  modal.addEventListener("click", (event) => {
+    if (event.target === modal) {
+      hideThankYouModal();
+    }
+  });
+
+  thankYouModalElement = modal;
+  return modal;
+}
+
+function hideThankYouModal() {
+  if (thankYouTimeoutId) {
+    clearTimeout(thankYouTimeoutId);
+    thankYouTimeoutId = null;
+  }
+  if (thankYouModalElement) {
+    thankYouModalElement.classList.remove("show");
+    thankYouModalElement.style.display = "none";
+  }
 }
 
 function handleOrderAutoCancelledUI() {
-  stopAutoCancelWatcher();
+  resetTrackedOrderState();
   closeActiveOrderModals();
 
   const statusBox = document.getElementById("orderStatusText");
@@ -63,57 +172,41 @@ function handleOrderAutoCancelledUI() {
 }
 
 function showCustomerThankYouAndCloseModal(orderData) {
-  stopAutoCancelWatcher();
+  resetTrackedOrderState();
   closeActiveOrderModals();
 
-  let thankBox = document.getElementById("orderThankYouBanner");
-  if (!thankBox) {
-    thankBox = document.createElement("div");
-    thankBox.id = "orderThankYouBanner";
-    thankBox.style.cssText = [
-      "position: fixed",
-      "left: 14px",
-      "right: 14px",
-      "bottom: 92px",
-      "z-index: 1100",
-      "background: #16a34a",
-      "color: #fff",
-      "padding: 14px 16px",
-      "border-radius: 14px",
-      "box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22)",
-      "font-size: 14px",
-      "line-height: 1.45",
-      "text-align: center"
-    ].join(";");
-    document.body.appendChild(thankBox);
+  const modal = ensureThankYouModal();
+  const titleEl = modal.querySelector("#tuoanhThankYouTitle");
+  const msgEl = modal.querySelector("#tuoanhThankYouMessage");
+
+  const customerName =
+    orderData && orderData.customerName ? ` ${String(orderData.customerName).trim()}` : "";
+  const orderCode =
+    orderData && (orderData.orderCode || orderData.code)
+      ? ` (#${orderData.orderCode || orderData.code})`
+      : "";
+
+  if (titleEl) {
+    titleEl.textContent = `Cảm ơn${customerName} đã đặt món!`;
+  }
+  if (msgEl) {
+    msgEl.textContent = `Trà Sữa Tú Oanh đã hoàn tất đơn${orderCode}. Chúc bạn thưởng thức ngon miệng nhé!`;
   }
 
-  const customerName = orderData && orderData.customerName ? ` ${orderData.customerName}` : "";
-  thankBox.innerHTML = `
-    <div style="font-weight: 700; font-size: 15px; margin-bottom: 4px;">
-      Trà Sữa Tú Oanh cảm ơn${customerName} đã đặt món!
-    </div>
-    <div>Quán đã gửi món cho bạn. Chúc bạn thưởng thức ngon miệng nhé!</div>
-  `;
-  thankBox.style.display = "block";
+  modal.classList.add("show");
+  modal.style.display = "flex";
 
   if (thankYouTimeoutId) {
     clearTimeout(thankYouTimeoutId);
   }
   thankYouTimeoutId = setTimeout(() => {
-    thankBox.style.display = "none";
-  }, 8000);
+    hideThankYouModal();
+  }, 10000);
 }
 
 async function cancelExpiredWaitingOrderIfNeeded(orderId, orderData) {
   if (!orderId || !orderData) return false;
-
-  const isPendingReview =
-    orderData.status === "cho_xac_nhan" ||
-    orderData.status === "pending" ||
-    orderData.status === "waiting";
-
-  if (!isPendingReview) return false;
+  if (!ORDER_PENDING_STATUSES.includes(orderData.status)) return false;
 
   const createdMs = getOrderCreatedTimeMs(orderData);
   if (!createdMs) return false;
@@ -142,15 +235,24 @@ function startAutoCancelWatcher(orderId, orderData) {
   stopAutoCancelWatcher();
 
   cancelExpiredWaitingOrderIfNeeded(latestOrderId, latestOrderSnapshotData).then((cancelled) => {
-    if (cancelled) handleOrderAutoCancelledUI();
+    if (cancelled) {
+      handleOrderAutoCancelledUI();
+    }
   });
 
   autoCancelIntervalId = setInterval(async () => {
     if (!latestOrderId || !latestOrderSnapshotData) return;
+
+    if (ORDER_COMPLETED_STATUSES.includes(latestOrderSnapshotData.status)) {
+      showCustomerThankYouAndCloseModal(latestOrderSnapshotData);
+      return;
+    }
+
     if (latestOrderSnapshotData.status === "da_huy_het_han") {
       handleOrderAutoCancelledUI();
       return;
     }
+
     const cancelled = await cancelExpiredWaitingOrderIfNeeded(
       latestOrderId,
       latestOrderSnapshotData
@@ -161,14 +263,55 @@ function startAutoCancelWatcher(orderId, orderData) {
   }, 15000);
 }
 
-// Gọi hàm này trong onSnapshot của đơn hàng hiện tại
 function handleOrderSnapshotUpdate(orderId, orderData) {
   if (!orderData) return;
 
-  if (ORDER_SENT_STATUSES.includes(orderData.status)) {
+  if (ORDER_COMPLETED_STATUSES.includes(orderData.status)) {
     showCustomerThankYouAndCloseModal(orderData);
+    return;
+  }
+
+  if (orderData.status === "da_huy_het_han") {
+    handleOrderAutoCancelledUI();
     return;
   }
 
   startAutoCancelWatcher(orderId, orderData);
 }
+
+// Tự bọc thêm vào .onSnapshot của DocumentReference (Firestore v8) để không cần sửa tay trong code cũ
+(function attachOrderSnapshotHook() {
+  if (isOrderListenerHooked) return;
+  if (
+    typeof firebase === "undefined" ||
+    !firebase.firestore ||
+    !firebase.firestore.DocumentReference
+  ) {
+    return;
+  }
+
+  const proto = firebase.firestore.DocumentReference.prototype;
+  const originalOnSnapshot = proto.onSnapshot;
+
+  proto.onSnapshot = function (...args) {
+    const path = this.path || "";
+    if (path.startsWith("orders/")) {
+      const orderId = this.id;
+      const callback = args.find((arg) => typeof arg === "function");
+      if (callback) {
+        const wrappedCallback = function (snapshot, ...rest) {
+          if (snapshot && snapshot.exists) {
+            handleOrderSnapshotUpdate(orderId, snapshot.data());
+          }
+          return callback.call(this, snapshot, ...rest);
+        };
+
+        const nextArgs = args.map((arg) => (arg === callback ? wrappedCallback : arg));
+        return originalOnSnapshot.apply(this, nextArgs);
+      }
+    }
+    return originalOnSnapshot.apply(this, args);
+  };
+
+  isOrderListenerHooked = true;
+})();
