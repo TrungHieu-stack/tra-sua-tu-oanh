@@ -1,6 +1,10 @@
+// ============================================================================
+// PHẦN 1: CẤU HÌNH HẰNG SỐ & BIẾN QUẢN LÝ TRẠNG THÁI ĐƠN HÀNG
+// ============================================================================
 const AUTO_CANCEL_MINUTES = 30;
 const AUTO_CANCEL_MS = AUTO_CANCEL_MINUTES * 60 * 1000;
 
+// Danh sách các trạng thái tính là quán đã hoàn tất / giao món xong
 const ORDER_COMPLETED_STATUSES = [
   "hoan_tat",
   "hoan tat",
@@ -19,6 +23,7 @@ const ORDER_COMPLETED_STATUSES = [
   "finished"
 ];
 
+// Danh sách các trạng thái đang chờ quán xác nhận (dùng để đếm ngược 30 phút tự hủy)
 const ORDER_PENDING_STATUSES = [
   "cho_xac_nhan",
   "pending",
@@ -33,12 +38,18 @@ let thankYouModalElement = null;
 let isOrderListenerHooked = false;
 let alreadyShownOrderDoneKey = null;
 
+// ============================================================================
+// PHẦN 2: CÁC HÀM KIỂM TRA TRẠNG THÁI & THỜI GIAN TẠO ĐƠN
+// ============================================================================
+
+// Chuẩn hóa chuỗi trạng thái về chữ thường để so sánh chính xác
 function normalizeOrderStatusText(val) {
   return String(val || "")
     .trim()
     .toLowerCase();
 }
 
+// Kiểm tra xem dữ liệu đơn hàng đã chuyển sang trạng thái hoàn tất chưa
 function isOrderCompletedStatus(data) {
   if (!data || typeof data !== "object") return false;
   const candidates = [
@@ -56,6 +67,7 @@ function isOrderCompletedStatus(data) {
   });
 }
 
+// Lấy mốc thời gian tạo đơn (tính bằng mili-giây) từ Firestore
 function getOrderCreatedTimeMs(orderData) {
   if (!orderData) return null;
   if (orderData.createdAt && typeof orderData.createdAt.toMillis === "function") {
@@ -71,6 +83,7 @@ function getOrderCreatedTimeMs(orderData) {
   return null;
 }
 
+// Dừng bộ đếm thời gian tự động hủy đơn
 function stopAutoCancelWatcher() {
   if (autoCancelIntervalId) {
     clearInterval(autoCancelIntervalId);
@@ -78,12 +91,18 @@ function stopAutoCancelWatcher() {
   }
 }
 
+// Đặt lại toàn bộ biến theo dõi đơn hàng hiện tại
 function resetTrackedOrderState() {
   stopAutoCancelWatcher();
   latestOrderId = null;
   latestOrderSnapshotData = null;
 }
 
+// ============================================================================
+// PHẦN 3: ĐÓNG MODAL ĐƠN HÀNG & HIỂN THỊ POPUP CẢM ƠN KHÁCH HÀNG
+// ============================================================================
+
+// Tự động đóng tất cả modal đặt món / hộp chờ đang mở trên màn hình khách
 function closeActiveOrderModals() {
   const possibleCloseFnNames = [
     "closeOrderModal",
@@ -129,6 +148,7 @@ function closeActiveOrderModals() {
   }
 }
 
+// Tạo khung popup Cảm ơn (nếu chưa có trong DOM)
 function ensureThankYouModal() {
   if (thankYouModalElement) return thankYouModalElement;
 
@@ -212,6 +232,7 @@ function ensureThankYouModal() {
   return modal;
 }
 
+// Ẩn popup Cảm ơn
 function hideThankYouModal() {
   if (thankYouTimeoutId) {
     clearTimeout(thankYouTimeoutId);
@@ -223,6 +244,7 @@ function hideThankYouModal() {
   }
 }
 
+// Cập nhật giao diện khi đơn bị tự hủy do quá 30 phút quán chưa phản hồi
 function handleOrderAutoCancelledUI() {
   resetTrackedOrderState();
   closeActiveOrderModals();
@@ -238,6 +260,7 @@ function handleOrderAutoCancelledUI() {
   }
 }
 
+// Đóng modal đơn hàng và bật popup Cảm ơn khi quán xác nhận hoàn tất
 function showCustomerThankYouAndCloseModal(orderData) {
   resetTrackedOrderState();
   closeActiveOrderModals();
@@ -266,11 +289,17 @@ function showCustomerThankYouAndCloseModal(orderData) {
   if (thankYouTimeoutId) {
     clearTimeout(thankYouTimeoutId);
   }
+  // Tự đóng thông báo cảm ơn sau 10 giây nếu khách không bấm nút
   thankYouTimeoutId = setTimeout(() => {
     hideThankYouModal();
   }, 10000);
 }
 
+// ============================================================================
+// PHẦN 4: TỰ ĐỘNG HỦY ĐƠN SAU 30 PHÚT & LẮNG NGHE REALTIME TỪ FIRESTORE
+// ============================================================================
+
+// Kiểm tra và cập nhật trạng thái hủy lên Firestore nếu đơn chờ quá 30 phút
 async function cancelExpiredWaitingOrderIfNeeded(orderId, orderData) {
   if (!orderId || !orderData) return false;
   if (!ORDER_PENDING_STATUSES.includes(orderData.status)) return false;
@@ -290,6 +319,7 @@ async function cancelExpiredWaitingOrderIfNeeded(orderId, orderData) {
   return true;
 }
 
+// Bắt đầu vòng lặp kiểm tra 15 giây/lần cho đơn hàng đang chờ
 function startAutoCancelWatcher(orderId, orderData) {
   latestOrderId = orderId;
   latestOrderSnapshotData = orderData;
@@ -330,6 +360,7 @@ function startAutoCancelWatcher(orderId, orderData) {
   }, 15000);
 }
 
+// Hàm điều phối chính mỗi khi dữ liệu đơn hàng thay đổi trên Firestore
 function handleOrderSnapshotUpdate(orderId, orderData) {
   if (!orderData) return;
 
@@ -352,6 +383,7 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
   startAutoCancelWatcher(orderId, orderData);
 }
 
+// Tự động móc vào hàm onSnapshot của Firestore v8 để theo dõi trạng thái đơn
 (function attachOrderSnapshotHook() {
   if (isOrderListenerHooked) return;
   if (typeof firebase === "undefined" || !firebase.firestore) {
@@ -411,4 +443,316 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
   }
 
   isOrderListenerHooked = true;
+})();
+
+// ============================================================================
+// PHẦN 5: CHỌN HÌNH THỨC "UỐNG TẠI QUÁN" HOẶC "ĐẶT HÀNG (GIAO NHANH)"
+// ============================================================================
+(function initOrderModeAndDeliveryFields() {
+  // Mặc định ban đầu là uống tại quán ("tai_quan" | "dat_hang")
+  let selectedOrderMode = "tai_quan";
+
+  // Tìm khung nội dung modal đang mở
+  function getModalSheet() {
+    return (
+      document.querySelector(".modal-backdrop.show .modal-sheet") ||
+      document.querySelector(".modal-sheet") ||
+      document.querySelector(".modal-backdrop")
+    );
+  }
+
+  // Đồng bộ giá trị từ ô "Tên người đặt" sang ô tên có sẵn của modal
+  function syncExistingNameInput(val) {
+    const sheet = getModalSheet();
+    if (!sheet) return;
+    const inputs = Array.from(sheet.querySelectorAll("input[type='text'], input:not([type])"));
+    const nameInput = inputs.find(
+      (inp) =>
+        inp.id !== "tuoanhReceiverName" &&
+        inp.id !== "tuoanhReceiverAddress" &&
+        inp.id !== "tuoanhReceiverPhone" &&
+        !String(inp.placeholder || "").toLowerCase().includes("ghi chú")
+    );
+    if (nameInput && typeof val === "string") {
+      nameInput.value = val;
+      nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+
+  // Lấy tên khách hiện có trong modal (nếu khách đã nhập sẵn)
+  function getExistingNameValue() {
+    const sheet = getModalSheet();
+    if (!sheet) return "";
+    const inputs = Array.from(sheet.querySelectorAll("input[type='text'], input:not([type])"));
+    const nameInput = inputs.find(
+      (inp) =>
+        inp.id !== "tuoanhReceiverName" &&
+        inp.id !== "tuoanhReceiverAddress" &&
+        inp.id !== "tuoanhReceiverPhone" &&
+        !String(inp.placeholder || "").toLowerCase().includes("ghi chú")
+    );
+    return nameInput ? nameInput.value.trim() : "";
+  }
+
+  // Chèn giao diện 2 nút chọn hình thức và 3 ô nhập thông tin giao hàng vào modal
+  function ensureOrderModeUI() {
+    const sheet = getModalSheet();
+    if (!sheet) return;
+    if (sheet.querySelector("#tuoanhOrderModeBox")) return;
+
+    const noteInput =
+      sheet.querySelector(".note-input") ||
+      Array.from(sheet.querySelectorAll("input")).find((inp) =>
+        String(inp.placeholder || "").toLowerCase().includes("ghi chú")
+      );
+
+    const container = document.createElement("div");
+    container.id = "tuoanhOrderModeBox";
+    container.style.cssText = "margin-top: 12px; margin-bottom: 6px;";
+
+    container.innerHTML = `
+      <div style="font-size: 13px; font-weight: 700; color: #333; margin-bottom: 8px;">
+        Hình thức nhận món
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;">
+        <button id="btnModeTaiQuan" type="button" style="
+          padding: 10px 10px;
+          border-radius: 10px;
+          border: 1.5px solid #ee4d2d;
+          background: #ee4d2d;
+          color: #fff;
+          font-size: 13px;
+          font-weight: 700;
+          cursor: pointer;
+        ">Uống tại quán</button>
+        <button id="btnModeDatHang" type="button" style="
+          padding: 10px 10px;
+          border-radius: 10px;
+          border: 1.5px solid #ddd;
+          background: #fff;
+          color: #333;
+          font-size: 13px;
+          font-weight: 700;
+          cursor: pointer;
+        ">Đặt hàng (giao nhanh)</button>
+      </div>
+
+      <div id="tuoanhDeliveryFields" style="
+        display: none;
+        background: #fafafa;
+        border: 1px solid #ececec;
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 10px;
+      ">
+        <div style="font-size: 12.5px; font-weight: 700; color: #ee4d2d; margin-bottom: 8px;">
+          Thông tin giao hàng
+        </div>
+        <input
+          id="tuoanhReceiverName"
+          type="text"
+          placeholder="Tên người đặt *"
+          style="
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            font-size: 14px;
+            background: #fff;
+            margin-bottom: 8px;
+          "
+        />
+        <input
+          id="tuoanhReceiverAddress"
+          type="text"
+          placeholder="Địa chỉ giao hàng *"
+          style="
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            font-size: 14px;
+            background: #fff;
+            margin-bottom: 8px;
+          "
+        />
+        <input
+          id="tuoanhReceiverPhone"
+          type="tel"
+          placeholder="SĐT liên lạc *"
+          style="
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            font-size: 14px;
+            background: #fff;
+          "
+        />
+      </div>
+    `;
+
+    if (noteInput && noteInput.parentNode) {
+      noteInput.parentNode.insertBefore(container, noteInput);
+    } else {
+      sheet.appendChild(container);
+    }
+
+    const btnTaiQuan = container.querySelector("#btnModeTaiQuan");
+    const btnDatHang = container.querySelector("#btnModeDatHang");
+    const deliveryBox = container.querySelector("#tuoanhDeliveryFields");
+    const receiverNameInp = container.querySelector("#tuoanhReceiverName");
+
+    // Chuyển đổi giao diện khi bấm "Uống tại quán" hoặc "Đặt hàng"
+    function applyModeUI(mode) {
+      selectedOrderMode = mode;
+      if (mode === "dat_hang") {
+        btnDatHang.style.borderColor = "#ee4d2d";
+        btnDatHang.style.background = "#ee4d2d";
+        btnDatHang.style.color = "#fff";
+
+        btnTaiQuan.style.borderColor = "#ddd";
+        btnTaiQuan.style.background = "#fff";
+        btnTaiQuan.style.color = "#333";
+
+        deliveryBox.style.display = "block";
+        if (receiverNameInp && !receiverNameInp.value.trim()) {
+          receiverNameInp.value = getExistingNameValue();
+        }
+      } else {
+        btnTaiQuan.style.borderColor = "#ee4d2d";
+        btnTaiQuan.style.background = "#ee4d2d";
+        btnTaiQuan.style.color = "#fff";
+
+        btnDatHang.style.borderColor = "#ddd";
+        btnDatHang.style.background = "#fff";
+        btnDatHang.style.color = "#333";
+
+        deliveryBox.style.display = "none";
+      }
+    }
+
+    btnTaiQuan.addEventListener("click", () => applyModeUI("tai_quan"));
+    btnDatHang.addEventListener("click", () => applyModeUI("dat_hang"));
+
+    if (receiverNameInp) {
+      receiverNameInp.addEventListener("input", () => {
+        syncExistingNameInput(receiverNameInp.value);
+      });
+    }
+  }
+
+  // Lấy toàn bộ thông tin hình thức nhận món & giao hàng khách đã nhập
+  function getDeliveryInfo() {
+    const nameEl = document.getElementById("tuoanhReceiverName");
+    const addrEl = document.getElementById("tuoanhReceiverAddress");
+    const phoneEl = document.getElementById("tuoanhReceiverPhone");
+
+    const receiverName = nameEl ? nameEl.value.trim() : getExistingNameValue();
+    const address = addrEl ? addrEl.value.trim() : "";
+    const phone = phoneEl ? phoneEl.value.trim() : "";
+
+    return {
+      orderType: selectedOrderMode,
+      orderTypeLabel: selectedOrderMode === "dat_hang" ? "Đặt hàng (giao nhanh)" : "Uống tại quán",
+      receiverName,
+      address,
+      phone
+    };
+  }
+
+  // Kiểm tra bắt buộc nhập đủ Tên, Địa chỉ, SĐT nếu khách chọn "Đặt hàng"
+  function validateDeliveryBeforeSubmit(e) {
+    if (selectedOrderMode !== "dat_hang") return true;
+
+    const info = getDeliveryInfo();
+    if (!info.receiverName || !info.address || !info.phone) {
+      if (e) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      alert("Vui lòng nhập đầy đủ Tên người đặt, Địa chỉ giao hàng và SĐT liên lạc!");
+      if (!info.receiverName && document.getElementById("tuoanhReceiverName")) {
+        document.getElementById("tuoanhReceiverName").focus();
+      } else if (!info.address && document.getElementById("tuoanhReceiverAddress")) {
+        document.getElementById("tuoanhReceiverAddress").focus();
+      } else if (!info.phone && document.getElementById("tuoanhReceiverPhone")) {
+        document.getElementById("tuoanhReceiverPhone").focus();
+      }
+      return false;
+    }
+
+    // Gắn kèm thông tin giao hàng vào ô ghi chú để màn hình admin luôn hiển thị rõ
+    const sheet = getModalSheet();
+    const noteInput = sheet
+      ? sheet.querySelector(".note-input") ||
+        Array.from(sheet.querySelectorAll("input")).find((inp) =>
+          String(inp.placeholder || "").toLowerCase().includes("ghi chú")
+        )
+      : null;
+
+    if (noteInput) {
+      const deliveryTag = `[Giao hàng - ${info.receiverName} - SĐT: ${info.phone} - ĐC: ${info.address}]`;
+      if (!noteInput.value.includes(deliveryTag)) {
+        noteInput.value = noteInput.value.trim()
+          ? `${noteInput.value.trim()} | ${deliveryTag}`
+          : deliveryTag;
+        noteInput.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+
+    syncExistingNameInput(info.receiverName);
+    return true;
+  }
+
+  // Tự động lưu thêm thông tin giao hàng khi tạo đơn mới lên Firestore (collection "orders")
+  if (typeof firebase !== "undefined" && firebase.firestore) {
+    const colProto =
+      firebase.firestore.CollectionReference &&
+      firebase.firestore.CollectionReference.prototype;
+    if (colProto && typeof colProto.add === "function" && !colProto._tuoanhDeliveryHooked) {
+      const origAdd = colProto.add;
+      colProto.add = function (data, ...rest) {
+        if ((this.path || "") === "orders" && data && typeof data === "object") {
+          const info = getDeliveryInfo();
+          const enriched = Object.assign({}, data, {
+            orderType: info.orderType,
+            orderTypeLabel: info.orderTypeLabel,
+            customerName: info.receiverName || data.customerName || "",
+            deliveryAddress: info.orderType === "dat_hang" ? info.address : "",
+            contactPhone: info.orderType === "dat_hang" ? info.phone : ""
+          });
+          return origAdd.call(this, enriched, ...rest);
+        }
+        return origAdd.call(this, data, ...rest);
+      };
+      colProto._tuoanhDeliveryHooked = true;
+    }
+  }
+
+  // Bắt sự kiện bấm nút gửi đơn để kiểm tra thông tin giao hàng trước khi gửi
+  document.addEventListener(
+    "click",
+    (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const txt = String(btn.textContent || "").toLowerCase();
+      if (txt.includes("gửi đơn") || txt.includes("đặt đơn")) {
+        validateDeliveryBeforeSubmit(e);
+      }
+    },
+    true
+  );
+
+  // Theo dõi thay đổi DOM để tự động chèn UI mỗi khi modal đơn hàng mở ra
+  const observer = new MutationObserver(() => {
+    ensureOrderModeUI();
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", ensureOrderModeUI);
+  } else {
+    ensureOrderModeUI();
+  }
 })();
