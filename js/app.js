@@ -667,3 +667,65 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     mountFulfillmentControls();
   }
 })();
+
+// ============================================================================
+// 5. ĐỔI NÚT "GỬI ĐƠN..." THÀNH "ĐÃ GỬI ĐƠN VÀ CHỜ THANH TOÁN" KHI CÓ MÃ QR
+// ============================================================================
+(function syncSubmitButtonWhenQrVisible() {
+  const ORIGINAL_TEXT_KEY = "tuoanhOrigBtnText";
+
+  function isQrCurrentlyShown() {
+    const text = String(document.body ? document.body.innerText : "");
+    return (
+      text.includes("Quét mã QR để thanh toán") ||
+      text.includes("Đã báo chuyển khoản")
+    );
+  }
+
+  function findSubmitBtn() {
+    const buttons = Array.from(document.querySelectorAll("button"));
+    return buttons.find((btn) => {
+      if (btn.id === "tuoanhThankCloseBtn") return false;
+      const saved = btn.dataset ? btn.dataset[ORIGINAL_TEXT_KEY] : "";
+      const current = String(btn.textContent || "").trim().toLowerCase();
+      return (
+        current.includes("gửi đơn để quán kiểm tra món") ||
+        String(saved || "").toLowerCase().includes("gửi đơn để quán kiểm tra món")
+      );
+    });
+  }
+
+  function updateSubmitButtonState() {
+    const btn = findSubmitBtn();
+    if (!btn) return;
+
+    if (!btn.dataset[ORIGINAL_TEXT_KEY]) {
+      btn.dataset[ORIGINAL_TEXT_KEY] = String(btn.textContent || "").trim();
+    }
+
+    if (isQrCurrentlyShown()) {
+      btn.textContent = "Đã gửi đơn và chờ thanh toán";
+      btn.disabled = true;
+      btn.style.opacity = "0.85";
+      btn.style.cursor = "default";
+    } else {
+      btn.textContent = btn.dataset[ORIGINAL_TEXT_KEY];
+      btn.disabled = false;
+      btn.style.opacity = "";
+      btn.style.cursor = "pointer";
+    }
+  }
+
+  document.addEventListener("click", () => {
+    setTimeout(updateSubmitButtonState, 80);
+    setTimeout(updateSubmitButtonState, 400);
+  });
+
+  setInterval(updateSubmitButtonState, 1500);
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", updateSubmitButtonState);
+  } else {
+    updateSubmitButtonState();
+  }
+})();
