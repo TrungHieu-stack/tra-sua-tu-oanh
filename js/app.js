@@ -102,7 +102,7 @@ function resetTrackedOrderState() {
 // PHẦN 3: ĐÓNG MODAL ĐƠN HÀNG & HIỂN THỊ POPUP CẢM ƠN KHÁCH HÀNG
 // ============================================================================
 
-// Tự động đóng tất cả modal đặt món / hộp chờ đang mở trên màn hình khách
+// Tự động đóng modal đơn hàng khi đơn hoàn tất hoặc hết hạn
 function closeActiveOrderModals() {
   const possibleCloseFnNames = [
     "closeOrderModal",
@@ -119,27 +119,10 @@ function closeActiveOrderModals() {
     }
   });
 
-  document.querySelectorAll(".modal-backdrop, .modal, [role='dialog']").forEach((el) => {
+  document.querySelectorAll(".modal-backdrop").forEach((el) => {
     if (el.id === "orderThankYouModal") return;
-    const style = window.getComputedStyle(el);
-    const isVisible =
-      el.classList.contains("show") ||
-      el.classList.contains("open") ||
-      el.classList.contains("active") ||
-      style.display !== "none";
-
-    if (isVisible) {
-      const closeBtn = el.querySelector(
-        ".modal-close, .close-btn, .btn-close, [data-close-modal]"
-      );
-      if (closeBtn && typeof closeBtn.click === "function") {
-        try {
-          closeBtn.click();
-        } catch (_) {}
-      }
-      el.classList.remove("show", "open", "active");
-      el.style.display = "none";
-    }
+    el.classList.remove("show", "open", "active");
+    el.style.display = "none";
   });
 
   const waitingBox = document.getElementById("waitingShopBox");
@@ -289,7 +272,6 @@ function showCustomerThankYouAndCloseModal(orderData) {
   if (thankYouTimeoutId) {
     clearTimeout(thankYouTimeoutId);
   }
-  // Tự đóng thông báo cảm ơn sau 10 giây nếu khách không bấm nút
   thankYouTimeoutId = setTimeout(() => {
     hideThankYouModal();
   }, 10000);
@@ -383,7 +365,7 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
   startAutoCancelWatcher(orderId, orderData);
 }
 
-// Tự động móc vào hàm onSnapshot của Firestore v8 để theo dõi trạng thái đơn
+// Theo dõi từng document đơn hàng cụ thể qua onSnapshot
 (function attachOrderSnapshotHook() {
   if (isOrderListenerHooked) return;
   if (typeof firebase === "undefined" || !firebase.firestore) {
@@ -416,32 +398,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     docProto._tuoanhHooked = true;
   }
 
-  const queryProto =
-    firebase.firestore.Query && firebase.firestore.Query.prototype;
-  if (queryProto && typeof queryProto.onSnapshot === "function" && !queryProto._tuoanhHooked) {
-    const origQuerySnap = queryProto.onSnapshot;
-    queryProto.onSnapshot = function (...args) {
-      const cbIdx = args.findIndex((a) => typeof a === "function");
-      if (cbIdx !== -1) {
-        const origCb = args[cbIdx];
-        args[cbIdx] = function (querySnap, ...rest) {
-          const res = origCb.call(this, querySnap, ...rest);
-          if (querySnap && Array.isArray(querySnap.docs)) {
-            querySnap.docs.forEach((d) => {
-              const data = d.data && d.data();
-              if (data && isOrderCompletedStatus(data)) {
-                handleOrderSnapshotUpdate(d.id, data);
-              }
-            });
-          }
-          return res;
-        };
-      }
-      return origQuerySnap.apply(this, args);
-    };
-    queryProto._tuoanhHooked = true;
-  }
-
   isOrderListenerHooked = true;
 })();
 
@@ -449,19 +405,15 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
 // PHẦN 5: CHỌN HÌNH THỨC "UỐNG TẠI QUÁN" HOẶC "ĐẶT HÀNG (GIAO NHANH)"
 // ============================================================================
 (function initOrderModeAndDeliveryFields() {
-  // Mặc định ban đầu là uống tại quán ("tai_quan" | "dat_hang")
   let selectedOrderMode = "tai_quan";
 
-  // Tìm khung nội dung modal đang mở
   function getModalSheet() {
     return (
       document.querySelector(".modal-backdrop.show .modal-sheet") ||
-      document.querySelector(".modal-sheet") ||
-      document.querySelector(".modal-backdrop")
+      document.querySelector(".modal-sheet")
     );
   }
 
-  // Đồng bộ giá trị từ ô "Tên người đặt" sang ô tên có sẵn của modal
   function syncExistingNameInput(val) {
     const sheet = getModalSheet();
     if (!sheet) return;
@@ -479,7 +431,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     }
   }
 
-  // Lấy tên khách hiện có trong modal (nếu khách đã nhập sẵn)
   function getExistingNameValue() {
     const sheet = getModalSheet();
     if (!sheet) return "";
@@ -494,7 +445,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     return nameInput ? nameInput.value.trim() : "";
   }
 
-  // Chèn giao diện 2 nút chọn hình thức và 3 ô nhập thông tin giao hàng vào modal
   function ensureOrderModeUI() {
     const sheet = getModalSheet();
     if (!sheet) return;
@@ -603,7 +553,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     const deliveryBox = container.querySelector("#tuoanhDeliveryFields");
     const receiverNameInp = container.querySelector("#tuoanhReceiverName");
 
-    // Chuyển đổi giao diện khi bấm "Uống tại quán" hoặc "Đặt hàng"
     function applyModeUI(mode) {
       selectedOrderMode = mode;
       if (mode === "dat_hang") {
@@ -642,7 +591,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     }
   }
 
-  // Lấy toàn bộ thông tin hình thức nhận món & giao hàng khách đã nhập
   function getDeliveryInfo() {
     const nameEl = document.getElementById("tuoanhReceiverName");
     const addrEl = document.getElementById("tuoanhReceiverAddress");
@@ -661,7 +609,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     };
   }
 
-  // Kiểm tra bắt buộc nhập đủ Tên, Địa chỉ, SĐT nếu khách chọn "Đặt hàng"
   function validateDeliveryBeforeSubmit(e) {
     if (selectedOrderMode !== "dat_hang") return true;
 
@@ -682,7 +629,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
       return false;
     }
 
-    // Gắn kèm thông tin giao hàng vào ô ghi chú để màn hình admin luôn hiển thị rõ
     const sheet = getModalSheet();
     const noteInput = sheet
       ? sheet.querySelector(".note-input") ||
@@ -705,7 +651,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     return true;
   }
 
-  // Tự động lưu thêm thông tin giao hàng khi tạo đơn mới lên Firestore (collection "orders")
   if (typeof firebase !== "undefined" && firebase.firestore) {
     const colProto =
       firebase.firestore.CollectionReference &&
@@ -730,7 +675,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     }
   }
 
-  // Bắt sự kiện bấm nút gửi đơn để kiểm tra thông tin giao hàng trước khi gửi
   document.addEventListener(
     "click",
     (e) => {
@@ -744,119 +688,15 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     true
   );
 
-  // Theo dõi thay đổi DOM để tự động chèn UI mỗi khi modal đơn hàng mở ra
-  const observer = new MutationObserver(() => {
+  // Chỉ lắng nghe thêm/xóa node khi mở modal, tránh chạy liên tục trên mọi thay đổi style/attribute
+  const modalObserver = new MutationObserver(() => {
     ensureOrderModeUI();
   });
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+  modalObserver.observe(document.body, { childList: true, subtree: true });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", ensureOrderModeUI);
   } else {
     ensureOrderModeUI();
-  }
-})();
-
-// ============================================================================
-// PHẦN 6: CHUYỂN NÚT "GỬI ĐƠN" THÀNH "ĐÃ GỬI ĐƠN VÀ CHỜ THANH TOÁN" KHI MỞ QR
-// ============================================================================
-(function initQrWaitingPaymentState() {
-  const WAITING_BADGE_ID = "tuoanhWaitingPaymentBadge";
-
-  // Tìm khối chứa mã QR / thông tin chuyển khoản đang hiển thị trong modal
-  function findQrContainer(root) {
-    const scope = root || document.body;
-    const candidates = Array.from(scope.querySelectorAll("div, section"));
-    return candidates.find((el) => {
-      if (el.id === WAITING_BADGE_ID || el.closest(`#${WAITING_BADGE_ID}`)) return false;
-      const text = String(el.textContent || "");
-      const hasQrText =
-        text.includes("Quét mã QR để thanh toán") ||
-        text.includes("Tôi đã chuyển khoản") ||
-        text.includes("Đã báo chuyển khoản");
-      const hasQrImg = Boolean(el.querySelector("img[src*='qr'], img[alt*='QR'], canvas"));
-      const style = window.getComputedStyle(el);
-      const isVisible =
-        style.display !== "none" &&
-        style.visibility !== "hidden" &&
-        el.offsetHeight > 40;
-      return isVisible && (hasQrText || hasQrImg);
-    });
-  }
-
-  // Tìm nút "Gửi đơn để quán kiểm tra món"
-  function findSubmitOrderButton(root) {
-    const scope = root || document.body;
-    const buttons = Array.from(scope.querySelectorAll("button"));
-    return buttons.find((btn) => {
-      if (btn.id === "tuoanhThankYouCloseBtn") return false;
-      const txt = String(btn.textContent || "").trim().toLowerCase();
-      return txt.includes("gửi đơn để quán kiểm tra món") || txt === "gửi đơn";
-    });
-  }
-
-  // Ẩn nút gửi đơn và hiện dòng "Đã gửi đơn và chờ thanh toán" khi mã QR mở
-  function syncQrWaitingPaymentUI() {
-    const qrBox = findQrContainer(document.body);
-    const submitBtn = findSubmitOrderButton(document.body);
-    let waitingBadge = document.getElementById(WAITING_BADGE_ID);
-
-    if (qrBox) {
-      if (submitBtn) {
-        submitBtn.style.display = "none";
-      }
-
-      if (!waitingBadge) {
-        waitingBadge = document.createElement("div");
-        waitingBadge.id = WAITING_BADGE_ID;
-        waitingBadge.style.cssText = [
-          "width: 100%",
-          "padding: 12px 14px",
-          "margin: 10px 0 6px",
-          "border-radius: 10px",
-          "background: #fff7ed",
-          "border: 1.5px solid #fdba74",
-          "color: #c2410c",
-          "font-size: 14px",
-          "font-weight: 700",
-          "text-align: center",
-          "line-height: 1.45"
-        ].join(";");
-        waitingBadge.textContent = "Đã gửi đơn và chờ thanh toán";
-
-        if (submitBtn && submitBtn.parentNode) {
-          submitBtn.parentNode.insertBefore(waitingBadge, submitBtn.nextSibling);
-        } else if (qrBox.parentNode) {
-          qrBox.parentNode.insertBefore(waitingBadge, qrBox);
-        }
-      }
-
-      waitingBadge.style.display = "block";
-    } else {
-      if (waitingBadge) {
-        waitingBadge.style.display = "none";
-      }
-      if (submitBtn) {
-        submitBtn.style.display = "";
-      }
-    }
-  }
-
-  // Theo dõi thay đổi giao diện để cập nhật ngay lập tức khi khung QR xuất hiện hoặc ẩn đi
-  const qrObserver = new MutationObserver(() => {
-    syncQrWaitingPaymentUI();
-  });
-
-  qrObserver.observe(document.body, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["style", "class"]
-  });
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", syncQrWaitingPaymentUI);
-  } else {
-    syncQrWaitingPaymentUI();
   }
 })();
