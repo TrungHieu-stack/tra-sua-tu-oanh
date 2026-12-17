@@ -1,9 +1,18 @@
 const AUTO_CANCEL_MINUTES = 30;
 const AUTO_CANCEL_MS = AUTO_CANCEL_MINUTES * 60 * 1000;
 
+// Đổi các trạng thái dưới đây cho khớp với giá trị quán cập nhật ở admin.html
+const ORDER_SENT_STATUSES = [
+  "da_gui_mon",
+  "da_giao",
+  "hoan_tat",
+  "completed"
+];
+
 let autoCancelIntervalId = null;
 let latestOrderSnapshotData = null;
 let latestOrderId = null;
+let thankYouTimeoutId = null;
 
 function getOrderCreatedTimeMs(orderData) {
   if (!orderData) return null;
@@ -27,22 +36,73 @@ function stopAutoCancelWatcher() {
   }
 }
 
-function handleOrderAutoCancelledUI() {
-  stopAutoCancelWatcher();
+function closeActiveOrderModals() {
+  document.querySelectorAll(".modal-backdrop.show, .modal-backdrop").forEach((backdrop) => {
+    backdrop.classList.remove("show");
+    backdrop.style.display = "none";
+  });
 
-  // Đổi các ID dưới đây cho khớp với HTML của Hiếu nếu khác
+  // Đổi ID dưới đây nếu hộp chờ của Hiếu đặt tên khác
   const waitingBox = document.getElementById("waitingShopBox");
   if (waitingBox) waitingBox.style.display = "none";
+}
+
+function handleOrderAutoCancelledUI() {
+  stopAutoCancelWatcher();
+  closeActiveOrderModals();
 
   const statusBox = document.getElementById("orderStatusText");
+  const message =
+    "Đơn hàng đã tự động hủy vì sau 30 phút quán chưa phản hồi. Vui lòng đặt lại hoặc gọi 0333.955.323.";
+
   if (statusBox) {
-    statusBox.textContent =
-      "Đơn hàng đã tự động hủy vì sau 30 phút quán chưa phản hồi. Vui lòng đặt lại hoặc gọi 0333.955.323.";
+    statusBox.textContent = message;
   } else {
-    alert(
-      "Đơn hàng đã tự động hủy vì sau 30 phút quán chưa phản hồi. Vui lòng đặt lại hoặc liên hệ 0333.955.323 nhé!"
-    );
+    alert(message);
   }
+}
+
+function showCustomerThankYouAndCloseModal(orderData) {
+  stopAutoCancelWatcher();
+  closeActiveOrderModals();
+
+  let thankBox = document.getElementById("orderThankYouBanner");
+  if (!thankBox) {
+    thankBox = document.createElement("div");
+    thankBox.id = "orderThankYouBanner";
+    thankBox.style.cssText = [
+      "position: fixed",
+      "left: 14px",
+      "right: 14px",
+      "bottom: 92px",
+      "z-index: 1100",
+      "background: #16a34a",
+      "color: #fff",
+      "padding: 14px 16px",
+      "border-radius: 14px",
+      "box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22)",
+      "font-size: 14px",
+      "line-height: 1.45",
+      "text-align: center"
+    ].join(";");
+    document.body.appendChild(thankBox);
+  }
+
+  const customerName = orderData && orderData.customerName ? ` ${orderData.customerName}` : "";
+  thankBox.innerHTML = `
+    <div style="font-weight: 700; font-size: 15px; margin-bottom: 4px;">
+      Trà Sữa Tú Oanh cảm ơn${customerName} đã đặt món!
+    </div>
+    <div>Quán đã gửi món cho bạn. Chúc bạn thưởng thức ngon miệng nhé!</div>
+  `;
+  thankBox.style.display = "block";
+
+  if (thankYouTimeoutId) {
+    clearTimeout(thankYouTimeoutId);
+  }
+  thankYouTimeoutId = setTimeout(() => {
+    thankBox.style.display = "none";
+  }, 8000);
 }
 
 async function cancelExpiredWaitingOrderIfNeeded(orderId, orderData) {
@@ -70,7 +130,6 @@ async function cancelExpiredWaitingOrderIfNeeded(orderId, orderData) {
   return true;
 }
 
-// Gọi hàm này ngay khi bắt đầu theo dõi đơn hiện tại (trong onSnapshot)
 function startAutoCancelWatcher(orderId, orderData) {
   latestOrderId = orderId;
   latestOrderSnapshotData = orderData;
@@ -82,12 +141,10 @@ function startAutoCancelWatcher(orderId, orderData) {
 
   stopAutoCancelWatcher();
 
-  // Kiểm tra ngay lập tức
   cancelExpiredWaitingOrderIfNeeded(latestOrderId, latestOrderSnapshotData).then((cancelled) => {
     if (cancelled) handleOrderAutoCancelledUI();
   });
 
-  // Kiểm tra định kỳ mỗi 15 giây khi khách vẫn đang mở trang
   autoCancelIntervalId = setInterval(async () => {
     if (!latestOrderId || !latestOrderSnapshotData) return;
     if (latestOrderSnapshotData.status === "da_huy_het_han") {
@@ -102,4 +159,16 @@ function startAutoCancelWatcher(orderId, orderData) {
       handleOrderAutoCancelledUI();
     }
   }, 15000);
+}
+
+// Gọi hàm này trong onSnapshot của đơn hàng hiện tại
+function handleOrderSnapshotUpdate(orderId, orderData) {
+  if (!orderData) return;
+
+  if (ORDER_SENT_STATUSES.includes(orderData.status)) {
+    showCustomerThankYouAndCloseModal(orderData);
+    return;
+  }
+
+  startAutoCancelWatcher(orderId, orderData);
 }
