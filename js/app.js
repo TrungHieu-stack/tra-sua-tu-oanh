@@ -3,9 +3,20 @@ const AUTO_CANCEL_MS = AUTO_CANCEL_MINUTES * 60 * 1000;
 
 const ORDER_COMPLETED_STATUSES = [
   "hoan_tat",
+  "hoan tat",
+  "hoàn tất",
+  "da_xong",
+  "da xong",
+  "đã xong",
   "da_gui_mon",
+  "da gui mon",
+  "đã gửi món",
   "da_giao",
-  "completed"
+  "da giao",
+  "đã giao",
+  "completed",
+  "done",
+  "finished"
 ];
 
 const ORDER_PENDING_STATUSES = [
@@ -20,6 +31,30 @@ let latestOrderId = null;
 let thankYouTimeoutId = null;
 let thankYouModalElement = null;
 let isOrderListenerHooked = false;
+let alreadyShownOrderDoneKey = null;
+
+function normalizeOrderStatusText(val) {
+  return String(val || "")
+    .trim()
+    .toLowerCase();
+}
+
+function isOrderCompletedStatus(data) {
+  if (!data || typeof data !== "object") return false;
+  const candidates = [
+    data.status,
+    data.state,
+    data.trangThai,
+    data.orderStatus
+  ];
+  return candidates.some((val) => {
+    const norm = normalizeOrderStatusText(val);
+    if (!norm) return false;
+    return ORDER_COMPLETED_STATUSES.some(
+      (kw) => norm === kw || norm.includes(kw)
+    );
+  });
+}
 
 function getOrderCreatedTimeMs(orderData) {
   if (!orderData) return null;
@@ -50,10 +85,42 @@ function resetTrackedOrderState() {
 }
 
 function closeActiveOrderModals() {
-  document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
-    if (backdrop.id === "orderThankYouModal") return;
-    backdrop.classList.remove("show");
-    backdrop.style.display = "none";
+  const possibleCloseFnNames = [
+    "closeOrderModal",
+    "closeModal",
+    "closeCartModal",
+    "hideOrderModal",
+    "closeCheckoutModal"
+  ];
+  possibleCloseFnNames.forEach((fnName) => {
+    if (typeof window[fnName] === "function") {
+      try {
+        window[fnName]();
+      } catch (_) {}
+    }
+  });
+
+  document.querySelectorAll(".modal-backdrop, .modal, [role='dialog']").forEach((el) => {
+    if (el.id === "orderThankYouModal") return;
+    const style = window.getComputedStyle(el);
+    const isVisible =
+      el.classList.contains("show") ||
+      el.classList.contains("open") ||
+      el.classList.contains("active") ||
+      style.display !== "none";
+
+    if (isVisible) {
+      const closeBtn = el.querySelector(
+        ".modal-close, .close-btn, .btn-close, [data-close-modal]"
+      );
+      if (closeBtn && typeof closeBtn.click === "function") {
+        try {
+          closeBtn.click();
+        } catch (_) {}
+      }
+      el.classList.remove("show", "open", "active");
+      el.style.display = "none";
+    }
   });
 
   const waitingBox = document.getElementById("waitingShopBox");
@@ -243,7 +310,7 @@ function startAutoCancelWatcher(orderId, orderData) {
   autoCancelIntervalId = setInterval(async () => {
     if (!latestOrderId || !latestOrderSnapshotData) return;
 
-    if (ORDER_COMPLETED_STATUSES.includes(latestOrderSnapshotData.status)) {
+    if (isOrderCompletedStatus(latestOrderSnapshotData)) {
       showCustomerThankYouAndCloseModal(latestOrderSnapshotData);
       return;
     }
@@ -266,8 +333,14 @@ function startAutoCancelWatcher(orderId, orderData) {
 function handleOrderSnapshotUpdate(orderId, orderData) {
   if (!orderData) return;
 
-  if (ORDER_COMPLETED_STATUSES.includes(orderData.status)) {
-    showCustomerThankYouAndCloseModal(orderData);
+  if (isOrderCompletedStatus(orderData)) {
+    const doneKey = `${orderId || ""}_${normalizeOrderStatusText(
+      orderData.status || orderData.trangThai || "done"
+    )}`;
+    if (alreadyShownOrderDoneKey !== doneKey) {
+      alreadyShownOrderDoneKey = doneKey;
+      showCustomerThankYouAndCloseModal(orderData);
+    }
     return;
   }
 
@@ -279,39 +352,63 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
   startAutoCancelWatcher(orderId, orderData);
 }
 
-// Tự bọc thêm vào .onSnapshot của DocumentReference (Firestore v8) để không cần sửa tay trong code cũ
 (function attachOrderSnapshotHook() {
   if (isOrderListenerHooked) return;
-  if (
-    typeof firebase === "undefined" ||
-    !firebase.firestore ||
-    !firebase.firestore.DocumentReference
-  ) {
+  if (typeof firebase === "undefined" || !firebase.firestore) {
     return;
   }
 
-  const proto = firebase.firestore.DocumentReference.prototype;
-  const originalOnSnapshot = proto.onSnapshot;
-
-  proto.onSnapshot = function (...args) {
-    const path = this.path || "";
-    if (path.startsWith("orders/")) {
-      const orderId = this.id;
-      const callback = args.find((arg) => typeof arg === "function");
-      if (callback) {
-        const wrappedCallback = function (snapshot, ...rest) {
-          if (snapshot && snapshot.exists) {
-            handleOrderSnapshotUpdate(orderId, snapshot.data());
-          }
-          return callback.call(this, snapshot, ...rest);
-        };
-
-        const nextArgs = args.map((arg) => (arg === callback ? wrappedCallback : arg));
-        return originalOnSnapshot.apply(this, nextArgs);
+  const docProto =
+    firebase.firestore.DocumentReference &&
+    firebase.firestore.DocumentReference.prototype;
+  if (docProto && typeof docProto.onSnapshot === "function" && !docProto._tuoanhHooked) {
+    const origDocSnap = docProto.onSnapshot;
+    docProto.onSnapshot = function (...args) {
+      const path = this.path || "";
+      const docId = this.id;
+      if (path.startsWith("orders/")) {
+        const cbIdx = args.findIndex((a) => typeof a === "function");
+        if (cbIdx !== -1) {
+          const origCb = args[cbIdx];
+          args[cbIdx] = function (snap, ...rest) {
+            const res = origCb.call(this, snap, ...rest);
+            if (snap && snap.exists) {
+              handleOrderSnapshotUpdate(docId, snap.data());
+            }
+            return res;
+          };
+        }
       }
-    }
-    return originalOnSnapshot.apply(this, args);
-  };
+      return origDocSnap.apply(this, args);
+    };
+    docProto._tuoanhHooked = true;
+  }
+
+  const queryProto =
+    firebase.firestore.Query && firebase.firestore.Query.prototype;
+  if (queryProto && typeof queryProto.onSnapshot === "function" && !queryProto._tuoanhHooked) {
+    const origQuerySnap = queryProto.onSnapshot;
+    queryProto.onSnapshot = function (...args) {
+      const cbIdx = args.findIndex((a) => typeof a === "function");
+      if (cbIdx !== -1) {
+        const origCb = args[cbIdx];
+        args[cbIdx] = function (querySnap, ...rest) {
+          const res = origCb.call(this, querySnap, ...rest);
+          if (querySnap && Array.isArray(querySnap.docs)) {
+            querySnap.docs.forEach((d) => {
+              const data = d.data && d.data();
+              if (data && isOrderCompletedStatus(data)) {
+                handleOrderSnapshotUpdate(d.id, data);
+              }
+            });
+          }
+          return res;
+        };
+      }
+      return origQuerySnap.apply(this, args);
+    };
+    queryProto._tuoanhHooked = true;
+  }
 
   isOrderListenerHooked = true;
 })();
