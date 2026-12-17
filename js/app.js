@@ -1,11 +1,10 @@
 // ============================================================================
-// PHẦN 1: CẤU HÌNH HẰNG SỐ & BIẾN QUẢN LÝ TRẠNG THÁI ĐƠN HÀNG
+// 1. CẤU HÌNH TRẠNG THÁI ĐƠN HÀNG & BỘ ĐẾM TỰ HỦY 30 PHÚT
 // ============================================================================
 const AUTO_CANCEL_MINUTES = 30;
 const AUTO_CANCEL_MS = AUTO_CANCEL_MINUTES * 60 * 1000;
 
-// Danh sách các trạng thái tính là quán đã hoàn tất / giao món xong
-const ORDER_COMPLETED_STATUSES = [
+const COMPLETED_ORDER_STATUSES = new Set([
   "hoan_tat",
   "hoan tat",
   "hoàn tất",
@@ -21,54 +20,44 @@ const ORDER_COMPLETED_STATUSES = [
   "completed",
   "done",
   "finished"
-];
+]);
 
-// Danh sách các trạng thái đang chờ quán xác nhận (dùng để đếm ngược 30 phút tự hủy)
-const ORDER_PENDING_STATUSES = [
+const PENDING_ORDER_STATUSES = new Set([
   "cho_xac_nhan",
   "pending",
   "waiting"
-];
+]);
 
-let autoCancelIntervalId = null;
-let latestOrderSnapshotData = null;
-let latestOrderId = null;
-let thankYouTimeoutId = null;
-let thankYouModalElement = null;
-let isOrderListenerHooked = false;
-let alreadyShownOrderDoneKey = null;
+let autoCancelTimerId = null;
+let trackedOrderId = null;
+let trackedOrderData = null;
+let thankYouAutoHideId = null;
+let shownCompletedOrderKey = null;
 
-// ============================================================================
-// PHẦN 2: CÁC HÀM KIỂM TRA TRẠNG THÁI & THỜI GIAN TẠO ĐƠN
-// ============================================================================
-
-// Chuẩn hóa chuỗi trạng thái về chữ thường để so sánh chính xác
-function normalizeOrderStatusText(val) {
-  return String(val || "")
-    .trim()
-    .toLowerCase();
+function normalizeStatus(value) {
+  return String(value || "").trim().toLowerCase();
 }
 
-// Kiểm tra xem dữ liệu đơn hàng đã chuyển sang trạng thái hoàn tất chưa
-function isOrderCompletedStatus(data) {
-  if (!data || typeof data !== "object") return false;
-  const candidates = [
-    data.status,
-    data.state,
-    data.trangThai,
-    data.orderStatus
+function isOrderCompleted(orderData) {
+  if (!orderData || typeof orderData !== "object") return false;
+  const fields = [
+    orderData.status,
+    orderData.state,
+    orderData.trangThai,
+    orderData.orderStatus
   ];
-  return candidates.some((val) => {
-    const norm = normalizeOrderStatusText(val);
+  return fields.some((val) => {
+    const norm = normalizeStatus(val);
     if (!norm) return false;
-    return ORDER_COMPLETED_STATUSES.some(
-      (kw) => norm === kw || norm.includes(kw)
-    );
+    if (COMPLETED_ORDER_STATUSES.has(norm)) return true;
+    for (const kw of COMPLETED_ORDER_STATUSES) {
+      if (norm.includes(kw)) return true;
+    }
+    return false;
   });
 }
 
-// Lấy mốc thời gian tạo đơn (tính bằng mili-giây) từ Firestore
-function getOrderCreatedTimeMs(orderData) {
+function getCreatedAtMillis(orderData) {
   if (!orderData) return null;
   if (orderData.createdAt && typeof orderData.createdAt.toMillis === "function") {
     return orderData.createdAt.toMillis();
@@ -77,41 +66,37 @@ function getOrderCreatedTimeMs(orderData) {
     return orderData.createdAtMs;
   }
   if (orderData.createdAt) {
-    const parsed = new Date(orderData.createdAt).getTime();
-    return Number.isNaN(parsed) ? null : parsed;
+    const ms = new Date(orderData.createdAt).getTime();
+    return Number.isNaN(ms) ? null : ms;
   }
   return null;
 }
 
-// Dừng bộ đếm thời gian tự động hủy đơn
-function stopAutoCancelWatcher() {
-  if (autoCancelIntervalId) {
-    clearInterval(autoCancelIntervalId);
-    autoCancelIntervalId = null;
+function stopAutoCancelTimer() {
+  if (autoCancelTimerId) {
+    clearInterval(autoCancelTimerId);
+    autoCancelTimerId = null;
   }
 }
 
-// Đặt lại toàn bộ biến theo dõi đơn hàng hiện tại
-function resetTrackedOrderState() {
-  stopAutoCancelWatcher();
-  latestOrderId = null;
-  latestOrderSnapshotData = null;
+function clearTrackedOrder() {
+  stopAutoCancelTimer();
+  trackedOrderId = null;
+  trackedOrderData = null;
 }
 
 // ============================================================================
-// PHẦN 3: ĐÓNG MODAL ĐƠN HÀNG & HIỂN THỊ POPUP CẢM ƠN KHÁCH HÀNG
+// 2. ĐÓNG MODAL ĐƠN HÀNG & HIỂN THỊ THÔNG BÁO CẢM ƠN
 // ============================================================================
-
-// Tự động đóng modal đơn hàng khi đơn hoàn tất hoặc hết hạn
-function closeActiveOrderModals() {
-  const possibleCloseFnNames = [
+function closeOrderModalView() {
+  const closeFnCandidates = [
     "closeOrderModal",
-    "closeModal",
     "closeCartModal",
+    "closeModal",
     "hideOrderModal",
     "closeCheckoutModal"
   ];
-  possibleCloseFnNames.forEach((fnName) => {
+  closeFnCandidates.forEach((fnName) => {
     if (typeof window[fnName] === "function") {
       try {
         window[fnName]();
@@ -119,10 +104,16 @@ function closeActiveOrderModals() {
     }
   });
 
-  document.querySelectorAll(".modal-backdrop").forEach((el) => {
-    if (el.id === "orderThankYouModal") return;
-    el.classList.remove("show", "open", "active");
-    el.style.display = "none";
+  const cartModal = document.getElementById("cartModal");
+  if (cartModal) {
+    cartModal.classList.remove("show", "open", "active");
+    cartModal.style.display = "none";
+  }
+
+  document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+    if (backdrop.id === "orderThankYouModal") return;
+    backdrop.classList.remove("show", "open", "active");
+    backdrop.style.display = "none";
   });
 
   const waitingBox = document.getElementById("waitingShopBox");
@@ -131,14 +122,14 @@ function closeActiveOrderModals() {
   }
 }
 
-// Tạo khung popup Cảm ơn (nếu chưa có trong DOM)
-function ensureThankYouModal() {
-  if (thankYouModalElement) return thankYouModalElement;
+function ensureThankYouPopup() {
+  let popup = document.getElementById("orderThankYouModal");
+  if (popup) return popup;
 
-  const modal = document.createElement("div");
-  modal.id = "orderThankYouModal";
-  modal.className = "modal-backdrop";
-  modal.style.cssText = [
+  popup = document.createElement("div");
+  popup.id = "orderThankYouModal";
+  popup.className = "modal-backdrop";
+  popup.style.cssText = [
     "position: fixed",
     "inset: 0",
     "background: rgba(0, 0, 0, 0.62)",
@@ -149,7 +140,7 @@ function ensureThankYouModal() {
     "z-index: 1200"
   ].join(";");
 
-  modal.innerHTML = `
+  popup.innerHTML = `
     <div style="
       width: 100%;
       max-width: 390px;
@@ -172,19 +163,19 @@ function ensureThankYouModal() {
         align-items: center;
         justify-content: center;
       ">✓</div>
-      <div id="tuoanhThankYouTitle" style="
+      <div id="tuoanhThankTitle" style="
         font-size: 20px;
         font-weight: 800;
         color: #16a34a;
         margin-bottom: 8px;
       ">Cảm ơn bạn đã đặt món!</div>
-      <div id="tuoanhThankYouMessage" style="
+      <div id="tuoanhThankMessage" style="
         font-size: 14px;
         color: #374151;
         line-height: 1.55;
         margin-bottom: 18px;
       ">Trà Sữa Tú Oanh đã hoàn tất đơn hàng của bạn. Chúc bạn thưởng thức ngon miệng nhé!</div>
-      <button id="tuoanhThankYouCloseBtn" type="button" style="
+      <button id="tuoanhThankCloseBtn" type="button" style="
         width: 100%;
         border: none;
         border-radius: 10px;
@@ -198,59 +189,30 @@ function ensureThankYouModal() {
     </div>
   `;
 
-  document.body.appendChild(modal);
+  document.body.appendChild(popup);
 
-  const closeBtn = modal.querySelector("#tuoanhThankYouCloseBtn");
-  closeBtn.addEventListener("click", () => {
-    hideThankYouModal();
+  popup.querySelector("#tuoanhThankCloseBtn").addEventListener("click", () => {
+    if (thankYouAutoHideId) {
+      clearTimeout(thankYouAutoHideId);
+      thankYouAutoHideId = null;
+    }
+    popup.classList.remove("show");
+    popup.style.display = "none";
   });
 
-  modal.addEventListener("click", (event) => {
-    if (event.target === modal) {
-      hideThankYouModal();
+  popup.addEventListener("click", (event) => {
+    if (event.target === popup) {
+      popup.classList.remove("show");
+      popup.style.display = "none";
     }
   });
 
-  thankYouModalElement = modal;
-  return modal;
+  return popup;
 }
 
-// Ẩn popup Cảm ơn
-function hideThankYouModal() {
-  if (thankYouTimeoutId) {
-    clearTimeout(thankYouTimeoutId);
-    thankYouTimeoutId = null;
-  }
-  if (thankYouModalElement) {
-    thankYouModalElement.classList.remove("show");
-    thankYouModalElement.style.display = "none";
-  }
-}
-
-// Cập nhật giao diện khi đơn bị tự hủy do quá 30 phút quán chưa phản hồi
-function handleOrderAutoCancelledUI() {
-  resetTrackedOrderState();
-  closeActiveOrderModals();
-
-  const statusBox = document.getElementById("orderStatusText");
-  const message =
-    "Đơn hàng đã tự động hủy vì sau 30 phút quán chưa phản hồi. Vui lòng đặt lại hoặc gọi 0333.955.323.";
-
-  if (statusBox) {
-    statusBox.textContent = message;
-  } else {
-    alert(message);
-  }
-}
-
-// Đóng modal đơn hàng và bật popup Cảm ơn khi quán xác nhận hoàn tất
-function showCustomerThankYouAndCloseModal(orderData) {
-  resetTrackedOrderState();
-  closeActiveOrderModals();
-
-  const modal = ensureThankYouModal();
-  const titleEl = modal.querySelector("#tuoanhThankYouTitle");
-  const msgEl = modal.querySelector("#tuoanhThankYouMessage");
+function showThankYouAfterCompleted(orderData) {
+  clearTrackedOrder();
+  closeOrderModalView();
 
   const customerName =
     orderData && orderData.customerName ? ` ${String(orderData.customerName).trim()}` : "";
@@ -258,215 +220,220 @@ function showCustomerThankYouAndCloseModal(orderData) {
     orderData && (orderData.orderCode || orderData.code)
       ? ` (#${orderData.orderCode || orderData.code})`
       : "";
+  const message = `Trà Sữa Tú Oanh đã hoàn tất đơn${orderCode}. Chúc${customerName || " bạn"} thưởng thức ngon miệng nhé!`;
 
-  if (titleEl) {
-    titleEl.textContent = `Cảm ơn${customerName} đã đặt món!`;
-  }
-  if (msgEl) {
-    msgEl.textContent = `Trà Sữa Tú Oanh đã hoàn tất đơn${orderCode}. Chúc bạn thưởng thức ngon miệng nhé!`;
+  const toast = document.getElementById("thankYouToast");
+  if (toast) {
+    toast.textContent = `Cảm ơn${customerName} đã đặt món! ${message}`;
+    toast.style.display = "block";
+    clearTimeout(thankYouAutoHideId);
+    thankYouAutoHideId = setTimeout(() => {
+      toast.style.display = "none";
+    }, 9000);
+    return;
   }
 
-  modal.classList.add("show");
-  modal.style.display = "flex";
+  const popup = ensureThankYouPopup();
+  const titleEl = popup.querySelector("#tuoanhThankTitle");
+  const msgEl = popup.querySelector("#tuoanhThankMessage");
+  if (titleEl) titleEl.textContent = `Cảm ơn${customerName} đã đặt món!`;
+  if (msgEl) msgEl.textContent = message;
 
-  if (thankYouTimeoutId) {
-    clearTimeout(thankYouTimeoutId);
+  popup.classList.add("show");
+  popup.style.display = "flex";
+
+  if (thankYouAutoHideId) {
+    clearTimeout(thankYouAutoHideId);
   }
-  thankYouTimeoutId = setTimeout(() => {
-    hideThankYouModal();
+  thankYouAutoHideId = setTimeout(() => {
+    popup.classList.remove("show");
+    popup.style.display = "none";
   }, 10000);
 }
 
-// ============================================================================
-// PHẦN 4: TỰ ĐỘNG HỦY ĐƠN SAU 30 PHÚT & LẮNG NGHE REALTIME TỪ FIRESTORE
-// ============================================================================
+function handleAutoCancelledOrder() {
+  clearTrackedOrder();
+  closeOrderModalView();
 
-// Kiểm tra và cập nhật trạng thái hủy lên Firestore nếu đơn chờ quá 30 phút
-async function cancelExpiredWaitingOrderIfNeeded(orderId, orderData) {
+  const statusBox = document.getElementById("orderStatusText");
+  const msg =
+    "Đơn hàng đã tự động hủy vì sau 30 phút quán chưa phản hồi. Vui lòng đặt lại hoặc gọi 0333.955.323.";
+
+  if (statusBox) {
+    statusBox.textContent = msg;
+  } else {
+    alert(msg);
+  }
+}
+
+// ============================================================================
+// 3. TỰ ĐỘNG HỦY ĐƠN QUÁ 30 PHÚT & CẬP NHẬT KHI CÓ SNAPSHOT ĐƠN HÀNG
+// ============================================================================
+async function cancelIfOrderExpired(orderId, orderData) {
   if (!orderId || !orderData) return false;
-  if (!ORDER_PENDING_STATUSES.includes(orderData.status)) return false;
+  if (!PENDING_ORDER_STATUSES.has(normalizeStatus(orderData.status))) return false;
+  if (typeof db === "undefined" || !db || typeof db.collection !== "function") return false;
 
-  const createdMs = getOrderCreatedTimeMs(orderData);
+  const createdMs = getCreatedAtMillis(orderData);
   if (!createdMs) return false;
 
-  const elapsedMs = Date.now() - createdMs;
-  if (elapsedMs < AUTO_CANCEL_MS) return false;
+  if (Date.now() - createdMs < AUTO_CANCEL_MS) return false;
 
   await db.collection("orders").doc(orderId).update({
     status: "da_huy_het_han",
     cancelReason: "Quán không phản hồi sau 30 phút",
-    autoCancelledAt: firebase.firestore.FieldValue.serverTimestamp()
+    autoCancelledAt:
+      typeof firebase !== "undefined" &&
+      firebase.firestore &&
+      firebase.firestore.FieldValue
+        ? firebase.firestore.FieldValue.serverTimestamp()
+        : new Date().toISOString()
   });
 
   return true;
 }
 
-// Bắt đầu vòng lặp kiểm tra 15 giây/lần cho đơn hàng đang chờ
-function startAutoCancelWatcher(orderId, orderData) {
-  latestOrderId = orderId;
-  latestOrderSnapshotData = orderData;
+function watchOrderExpiration(orderId, orderData) {
+  trackedOrderId = orderId;
+  trackedOrderData = orderData;
 
-  if (orderData && orderData.status === "da_huy_het_han") {
-    handleOrderAutoCancelledUI();
+  if (normalizeStatus(orderData.status) === "da_huy_het_han") {
+    handleAutoCancelledOrder();
     return;
   }
 
-  stopAutoCancelWatcher();
+  stopAutoCancelTimer();
 
-  cancelExpiredWaitingOrderIfNeeded(latestOrderId, latestOrderSnapshotData).then((cancelled) => {
-    if (cancelled) {
-      handleOrderAutoCancelledUI();
-    }
+  cancelIfOrderExpired(trackedOrderId, trackedOrderData).then((cancelled) => {
+    if (cancelled) handleAutoCancelledOrder();
   });
 
-  autoCancelIntervalId = setInterval(async () => {
-    if (!latestOrderId || !latestOrderSnapshotData) return;
-
-    if (isOrderCompletedStatus(latestOrderSnapshotData)) {
-      showCustomerThankYouAndCloseModal(latestOrderSnapshotData);
+  autoCancelTimerId = setInterval(async () => {
+    if (!trackedOrderId || !trackedOrderData) return;
+    if (isOrderCompleted(trackedOrderData)) {
+      showThankYouAfterCompleted(trackedOrderData);
       return;
     }
-
-    if (latestOrderSnapshotData.status === "da_huy_het_han") {
-      handleOrderAutoCancelledUI();
+    if (normalizeStatus(trackedOrderData.status) === "da_huy_het_han") {
+      handleAutoCancelledOrder();
       return;
     }
-
-    const cancelled = await cancelExpiredWaitingOrderIfNeeded(
-      latestOrderId,
-      latestOrderSnapshotData
-    );
-    if (cancelled) {
-      handleOrderAutoCancelledUI();
-    }
+    const cancelled = await cancelIfOrderExpired(trackedOrderId, trackedOrderData);
+    if (cancelled) handleAutoCancelledOrder();
   }, 15000);
 }
 
-// Hàm điều phối chính mỗi khi dữ liệu đơn hàng thay đổi trên Firestore
+// Gọi hàm này từ listener đơn hàng của Hiếu (hoặc tự động khi hook Firestore v8 chạy)
 function handleOrderSnapshotUpdate(orderId, orderData) {
   if (!orderData) return;
 
-  if (isOrderCompletedStatus(orderData)) {
-    const doneKey = `${orderId || ""}_${normalizeOrderStatusText(
+  if (isOrderCompleted(orderData)) {
+    const doneKey = `${orderId || ""}_${normalizeStatus(
       orderData.status || orderData.trangThai || "done"
     )}`;
-    if (alreadyShownOrderDoneKey !== doneKey) {
-      alreadyShownOrderDoneKey = doneKey;
-      showCustomerThankYouAndCloseModal(orderData);
+    if (shownCompletedOrderKey !== doneKey) {
+      shownCompletedOrderKey = doneKey;
+      showThankYouAfterCompleted(orderData);
     }
     return;
   }
 
-  if (orderData.status === "da_huy_het_han") {
-    handleOrderAutoCancelledUI();
+  if (normalizeStatus(orderData.status) === "da_huy_het_han") {
+    handleAutoCancelledOrder();
     return;
   }
 
-  startAutoCancelWatcher(orderId, orderData);
+  watchOrderExpiration(orderId, orderData);
 }
 
-// Theo dõi từng document đơn hàng cụ thể qua onSnapshot
-(function attachOrderSnapshotHook() {
-  if (isOrderListenerHooked) return;
-  if (typeof firebase === "undefined" || !firebase.firestore) {
+(function hookFirestoreOrderDocSnapshot() {
+  if (
+    typeof firebase === "undefined" ||
+    !firebase.firestore ||
+    !firebase.firestore.DocumentReference
+  ) {
     return;
   }
 
-  const docProto =
-    firebase.firestore.DocumentReference &&
-    firebase.firestore.DocumentReference.prototype;
-  if (docProto && typeof docProto.onSnapshot === "function" && !docProto._tuoanhHooked) {
-    const origDocSnap = docProto.onSnapshot;
-    docProto.onSnapshot = function (...args) {
-      const path = this.path || "";
-      const docId = this.id;
-      if (path.startsWith("orders/")) {
-        const cbIdx = args.findIndex((a) => typeof a === "function");
-        if (cbIdx !== -1) {
-          const origCb = args[cbIdx];
-          args[cbIdx] = function (snap, ...rest) {
-            const res = origCb.call(this, snap, ...rest);
-            if (snap && snap.exists) {
-              handleOrderSnapshotUpdate(docId, snap.data());
-            }
-            return res;
-          };
-        }
-      }
-      return origDocSnap.apply(this, args);
-    };
-    docProto._tuoanhHooked = true;
-  }
+  const proto = firebase.firestore.DocumentReference.prototype;
+  if (typeof proto.onSnapshot !== "function" || proto._tuoanhDocHooked) return;
 
-  isOrderListenerHooked = true;
+  const originalOnSnapshot = proto.onSnapshot;
+  proto.onSnapshot = function (...args) {
+    const path = this.path || "";
+    const docId = this.id;
+    if (path.startsWith("orders/")) {
+      const cbIndex = args.findIndex((item) => typeof item === "function");
+      if (cbIndex !== -1) {
+        const originalCb = args[cbIndex];
+        args[cbIndex] = function (snap, ...rest) {
+          const result = originalCb.call(this, snap, ...rest);
+          if (snap && snap.exists) {
+            handleOrderSnapshotUpdate(docId, snap.data());
+          }
+          return result;
+        };
+      }
+    }
+    return originalOnSnapshot.apply(this, args);
+  };
+
+  proto._tuoanhDocHooked = true;
 })();
 
 // ============================================================================
-// PHẦN 5: CHỌN HÌNH THỨC "UỐNG TẠI QUÁN" HOẶC "ĐẶT HÀNG (GIAO NHANH)"
+// 4. HÌNH THỨC NHẬN MÓN ("UỐNG TẠI QUÁN" / "ĐẶT HÀNG") & THÔNG TIN GIAO HÀNG
 // ============================================================================
-(function initOrderModeAndDeliveryFields() {
-  let selectedOrderMode = "tai_quan";
+(function initOrderFulfillmentMode() {
+  let orderMode = "tai_quan"; // "tai_quan" | "dat_hang"
 
-  function getModalSheet() {
+  function getOrderModalContainer() {
     return (
+      document.getElementById("cartModal") ||
       document.querySelector(".modal-backdrop.show .modal-sheet") ||
       document.querySelector(".modal-sheet")
     );
   }
 
-  function syncExistingNameInput(val) {
-    const sheet = getModalSheet();
-    if (!sheet) return;
-    const inputs = Array.from(sheet.querySelectorAll("input[type='text'], input:not([type])"));
-    const nameInput = inputs.find(
-      (inp) =>
-        inp.id !== "tuoanhReceiverName" &&
-        inp.id !== "tuoanhReceiverAddress" &&
-        inp.id !== "tuoanhReceiverPhone" &&
-        !String(inp.placeholder || "").toLowerCase().includes("ghi chú")
+  function findExistingNameInput(container) {
+    if (!container) return null;
+    const inputs = Array.from(container.querySelectorAll("input[type='text'], input:not([type])"));
+    return (
+      inputs.find(
+        (inp) =>
+          !inp.id.startsWith("tuoanhShip") &&
+          !String(inp.placeholder || "").toLowerCase().includes("ghi chú")
+      ) || null
     );
-    if (nameInput && typeof val === "string") {
-      nameInput.value = val;
-      nameInput.dispatchEvent(new Event("input", { bubbles: true }));
-    }
   }
 
-  function getExistingNameValue() {
-    const sheet = getModalSheet();
-    if (!sheet) return "";
-    const inputs = Array.from(sheet.querySelectorAll("input[type='text'], input:not([type])"));
-    const nameInput = inputs.find(
-      (inp) =>
-        inp.id !== "tuoanhReceiverName" &&
-        inp.id !== "tuoanhReceiverAddress" &&
-        inp.id !== "tuoanhReceiverPhone" &&
-        !String(inp.placeholder || "").toLowerCase().includes("ghi chú")
-    );
-    return nameInput ? nameInput.value.trim() : "";
-  }
-
-  function ensureOrderModeUI() {
-    const sheet = getModalSheet();
-    if (!sheet) return;
-    if (sheet.querySelector("#tuoanhOrderModeBox")) return;
-
-    const noteInput =
-      sheet.querySelector(".note-input") ||
-      Array.from(sheet.querySelectorAll("input")).find((inp) =>
+  function findNoteInput(container) {
+    if (!container) return null;
+    return (
+      container.querySelector(".note-input") ||
+      Array.from(container.querySelectorAll("input, textarea")).find((inp) =>
         String(inp.placeholder || "").toLowerCase().includes("ghi chú")
-      );
+      ) ||
+      null
+    );
+  }
 
-    const container = document.createElement("div");
-    container.id = "tuoanhOrderModeBox";
-    container.style.cssText = "margin-top: 12px; margin-bottom: 6px;";
+  function mountFulfillmentControls() {
+    const container = getOrderModalContainer();
+    if (!container || container.querySelector("#tuoanhFulfillmentBox")) return;
 
-    container.innerHTML = `
+    const noteInput = findNoteInput(container);
+    const box = document.createElement("div");
+    box.id = "tuoanhFulfillmentBox";
+    box.style.cssText = "margin: 10px 0 6px;";
+
+    box.innerHTML = `
       <div style="font-size: 13px; font-weight: 700; color: #333; margin-bottom: 8px;">
         Hình thức nhận món
       </div>
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;">
-        <button id="btnModeTaiQuan" type="button" style="
-          padding: 10px 10px;
+        <button id="btnFulfillmentTaiQuan" type="button" style="
+          padding: 10px;
           border-radius: 10px;
           border: 1.5px solid #ee4d2d;
           background: #ee4d2d;
@@ -475,8 +442,8 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
           font-weight: 700;
           cursor: pointer;
         ">Uống tại quán</button>
-        <button id="btnModeDatHang" type="button" style="
-          padding: 10px 10px;
+        <button id="btnFulfillmentDatHang" type="button" style="
+          padding: 10px;
           border-radius: 10px;
           border: 1.5px solid #ddd;
           background: #fff;
@@ -487,7 +454,7 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
         ">Đặt hàng (giao nhanh)</button>
       </div>
 
-      <div id="tuoanhDeliveryFields" style="
+      <div id="tuoanhShipDetails" style="
         display: none;
         background: #fafafa;
         border: 1px solid #ececec;
@@ -499,7 +466,7 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
           Thông tin giao hàng
         </div>
         <input
-          id="tuoanhReceiverName"
+          id="tuoanhShipName"
           type="text"
           placeholder="Tên người đặt *"
           style="
@@ -510,10 +477,11 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
             font-size: 14px;
             background: #fff;
             margin-bottom: 8px;
+            box-sizing: border-box;
           "
         />
         <input
-          id="tuoanhReceiverAddress"
+          id="tuoanhShipAddress"
           type="text"
           placeholder="Địa chỉ giao hàng *"
           style="
@@ -524,10 +492,11 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
             font-size: 14px;
             background: #fff;
             margin-bottom: 8px;
+            box-sizing: border-box;
           "
         />
         <input
-          id="tuoanhReceiverPhone"
+          id="tuoanhShipPhone"
           type="tel"
           placeholder="SĐT liên lạc *"
           style="
@@ -537,117 +506,116 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
             border-radius: 10px;
             font-size: 14px;
             background: #fff;
+            box-sizing: border-box;
           "
         />
       </div>
     `;
 
     if (noteInput && noteInput.parentNode) {
-      noteInput.parentNode.insertBefore(container, noteInput);
+      noteInput.parentNode.insertBefore(box, noteInput);
     } else {
-      sheet.appendChild(container);
+      container.appendChild(box);
     }
 
-    const btnTaiQuan = container.querySelector("#btnModeTaiQuan");
-    const btnDatHang = container.querySelector("#btnModeDatHang");
-    const deliveryBox = container.querySelector("#tuoanhDeliveryFields");
-    const receiverNameInp = container.querySelector("#tuoanhReceiverName");
+    const btnTaiQuan = box.querySelector("#btnFulfillmentTaiQuan");
+    const btnDatHang = box.querySelector("#btnFulfillmentDatHang");
+    const shipDetails = box.querySelector("#tuoanhShipDetails");
+    const shipNameInput = box.querySelector("#tuoanhShipName");
+    const existingNameInput = findExistingNameInput(container);
 
-    function applyModeUI(mode) {
-      selectedOrderMode = mode;
-      if (mode === "dat_hang") {
-        btnDatHang.style.borderColor = "#ee4d2d";
-        btnDatHang.style.background = "#ee4d2d";
-        btnDatHang.style.color = "#fff";
+    function applyMode(nextMode) {
+      orderMode = nextMode;
+      const isDelivery = nextMode === "dat_hang";
 
-        btnTaiQuan.style.borderColor = "#ddd";
-        btnTaiQuan.style.background = "#fff";
-        btnTaiQuan.style.color = "#333";
+      btnDatHang.style.borderColor = isDelivery ? "#ee4d2d" : "#ddd";
+      btnDatHang.style.background = isDelivery ? "#ee4d2d" : "#fff";
+      btnDatHang.style.color = isDelivery ? "#fff" : "#333";
 
-        deliveryBox.style.display = "block";
-        if (receiverNameInp && !receiverNameInp.value.trim()) {
-          receiverNameInp.value = getExistingNameValue();
-        }
-      } else {
-        btnTaiQuan.style.borderColor = "#ee4d2d";
-        btnTaiQuan.style.background = "#ee4d2d";
-        btnTaiQuan.style.color = "#fff";
+      btnTaiQuan.style.borderColor = !isDelivery ? "#ee4d2d" : "#ddd";
+      btnTaiQuan.style.background = !isDelivery ? "#ee4d2d" : "#fff";
+      btnTaiQuan.style.color = !isDelivery ? "#fff" : "#333";
 
-        btnDatHang.style.borderColor = "#ddd";
-        btnDatHang.style.background = "#fff";
-        btnDatHang.style.color = "#333";
+      shipDetails.style.display = isDelivery ? "block" : "none";
 
-        deliveryBox.style.display = "none";
+      if (isDelivery && shipNameInput && existingNameInput && !shipNameInput.value.trim()) {
+        shipNameInput.value = existingNameInput.value.trim();
       }
     }
 
-    btnTaiQuan.addEventListener("click", () => applyModeUI("tai_quan"));
-    btnDatHang.addEventListener("click", () => applyModeUI("dat_hang"));
+    btnTaiQuan.addEventListener("click", () => applyMode("tai_quan"));
+    btnDatHang.addEventListener("click", () => applyMode("dat_hang"));
 
-    if (receiverNameInp) {
-      receiverNameInp.addEventListener("input", () => {
-        syncExistingNameInput(receiverNameInp.value);
+    if (shipNameInput && existingNameInput) {
+      shipNameInput.addEventListener("input", () => {
+        existingNameInput.value = shipNameInput.value;
+        existingNameInput.dispatchEvent(new Event("input", { bubbles: true }));
       });
     }
   }
 
-  function getDeliveryInfo() {
-    const nameEl = document.getElementById("tuoanhReceiverName");
-    const addrEl = document.getElementById("tuoanhReceiverAddress");
-    const phoneEl = document.getElementById("tuoanhReceiverPhone");
+  function collectFulfillmentInfo() {
+    const container = getOrderModalContainer();
+    const existingNameInput = findExistingNameInput(container);
+    const nameEl = document.getElementById("tuoanhShipName");
+    const addrEl = document.getElementById("tuoanhShipAddress");
+    const phoneEl = document.getElementById("tuoanhShipPhone");
 
-    const receiverName = nameEl ? nameEl.value.trim() : getExistingNameValue();
+    const receiverName = nameEl
+      ? nameEl.value.trim()
+      : existingNameInput
+        ? existingNameInput.value.trim()
+        : "";
     const address = addrEl ? addrEl.value.trim() : "";
     const phone = phoneEl ? phoneEl.value.trim() : "";
 
     return {
-      orderType: selectedOrderMode,
-      orderTypeLabel: selectedOrderMode === "dat_hang" ? "Đặt hàng (giao nhanh)" : "Uống tại quán",
+      orderType: orderMode,
+      orderTypeLabel: orderMode === "dat_hang" ? "Đặt hàng (giao nhanh)" : "Uống tại quán",
       receiverName,
       address,
       phone
     };
   }
 
-  function validateDeliveryBeforeSubmit(e) {
-    if (selectedOrderMode !== "dat_hang") return true;
+  function validateAndAttachDelivery(event) {
+    if (orderMode !== "dat_hang") return true;
 
-    const info = getDeliveryInfo();
+    const info = collectFulfillmentInfo();
     if (!info.receiverName || !info.address || !info.phone) {
-      if (e) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+      if (event) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
       }
       alert("Vui lòng nhập đầy đủ Tên người đặt, Địa chỉ giao hàng và SĐT liên lạc!");
-      if (!info.receiverName && document.getElementById("tuoanhReceiverName")) {
-        document.getElementById("tuoanhReceiverName").focus();
-      } else if (!info.address && document.getElementById("tuoanhReceiverAddress")) {
-        document.getElementById("tuoanhReceiverAddress").focus();
-      } else if (!info.phone && document.getElementById("tuoanhReceiverPhone")) {
-        document.getElementById("tuoanhReceiverPhone").focus();
+      if (!info.receiverName) {
+        document.getElementById("tuoanhShipName")?.focus();
+      } else if (!info.address) {
+        document.getElementById("tuoanhShipAddress")?.focus();
+      } else {
+        document.getElementById("tuoanhShipPhone")?.focus();
       }
       return false;
     }
 
-    const sheet = getModalSheet();
-    const noteInput = sheet
-      ? sheet.querySelector(".note-input") ||
-        Array.from(sheet.querySelectorAll("input")).find((inp) =>
-          String(inp.placeholder || "").toLowerCase().includes("ghi chú")
-        )
-      : null;
+    const container = getOrderModalContainer();
+    const existingNameInput = findExistingNameInput(container);
+    if (existingNameInput) {
+      existingNameInput.value = info.receiverName;
+      existingNameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
 
+    const noteInput = findNoteInput(container);
     if (noteInput) {
-      const deliveryTag = `[Giao hàng - ${info.receiverName} - SĐT: ${info.phone} - ĐC: ${info.address}]`;
-      if (!noteInput.value.includes(deliveryTag)) {
+      const summary = `[Giao hàng - ${info.receiverName} - SĐT: ${info.phone} - ĐC: ${info.address}]`;
+      if (!noteInput.value.includes(summary)) {
         noteInput.value = noteInput.value.trim()
-          ? `${noteInput.value.trim()} | ${deliveryTag}`
-          : deliveryTag;
+          ? `${noteInput.value.trim()} | ${summary}`
+          : summary;
         noteInput.dispatchEvent(new Event("input", { bubbles: true }));
       }
     }
 
-    syncExistingNameInput(info.receiverName);
     return true;
   }
 
@@ -655,48 +623,47 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     const colProto =
       firebase.firestore.CollectionReference &&
       firebase.firestore.CollectionReference.prototype;
-    if (colProto && typeof colProto.add === "function" && !colProto._tuoanhDeliveryHooked) {
+    if (colProto && typeof colProto.add === "function" && !colProto._tuoanhOrderMetaHooked) {
       const origAdd = colProto.add;
       colProto.add = function (data, ...rest) {
         if ((this.path || "") === "orders" && data && typeof data === "object") {
-          const info = getDeliveryInfo();
-          const enriched = Object.assign({}, data, {
+          const info = collectFulfillmentInfo();
+          const payload = Object.assign({}, data, {
             orderType: info.orderType,
             orderTypeLabel: info.orderTypeLabel,
             customerName: info.receiverName || data.customerName || "",
             deliveryAddress: info.orderType === "dat_hang" ? info.address : "",
             contactPhone: info.orderType === "dat_hang" ? info.phone : ""
           });
-          return origAdd.call(this, enriched, ...rest);
+          return origAdd.call(this, payload, ...rest);
         }
         return origAdd.call(this, data, ...rest);
       };
-      colProto._tuoanhDeliveryHooked = true;
+      colProto._tuoanhOrderMetaHooked = true;
     }
   }
 
   document.addEventListener(
     "click",
-    (e) => {
-      const btn = e.target.closest("button");
+    (event) => {
+      const btn = event.target.closest("button");
       if (!btn) return;
-      const txt = String(btn.textContent || "").toLowerCase();
-      if (txt.includes("gửi đơn") || txt.includes("đặt đơn")) {
-        validateDeliveryBeforeSubmit(e);
+      const label = String(btn.textContent || "").toLowerCase();
+      if (label.includes("gửi đơn") || label.includes("đặt đơn")) {
+        validateAndAttachDelivery(event);
       }
     },
     true
   );
 
-  // Chỉ lắng nghe thêm/xóa node khi mở modal, tránh chạy liên tục trên mọi thay đổi style/attribute
-  const modalObserver = new MutationObserver(() => {
-    ensureOrderModeUI();
+  // Chèn giao diện khi mở modal/giỏ hàng mà không can thiệp vào luồng QR
+  document.addEventListener("click", () => {
+    setTimeout(mountFulfillmentControls, 30);
   });
-  modalObserver.observe(document.body, { childList: true, subtree: true });
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", ensureOrderModeUI);
+    document.addEventListener("DOMContentLoaded", mountFulfillmentControls);
   } else {
-    ensureOrderModeUI();
+    mountFulfillmentControls();
   }
 })();
