@@ -177,6 +177,7 @@
   <script src="js/menu-data.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="js/app.js"></script>
   <script>
     const FIREBASE_CONFIG = {
       apiKey: "AIzaSyDD-Sd-s_T0L3C-b6s0vVe5sYn7os0-yJU",
@@ -585,6 +586,22 @@
       cancelQrBtn.disabled = false;
     }
 
+    function setConfirmOrderBtnState(isWaitingPayment) {
+      const btn = document.getElementById("confirmOrderBtn");
+      if (!btn) return;
+      if (isWaitingPayment) {
+        btn.disabled = true;
+        btn.textContent = "Đã gửi đơn và chờ thanh toán";
+        btn.style.opacity = "0.85";
+        btn.style.cursor = "default";
+      } else {
+        btn.disabled = false;
+        btn.textContent = "Gửi đơn để quán kiểm tra món";
+        btn.style.opacity = "";
+        btn.style.cursor = "";
+      }
+    }
+
     function resetOrderBoxes() {
       document.getElementById("waitingShopBox").style.display = "none";
       document.getElementById("outOfStockBox").style.display = "none";
@@ -593,6 +610,7 @@
       document.getElementById("cancelWaitBtn").disabled = false;
       setGmailStatusWarning("");
       resetPaidButtonState();
+      setConfirmOrderBtnState(false);
     }
 
     async function cancelCurrentOrder(btnEl) {
@@ -620,6 +638,7 @@
         document.getElementById("outOfStockBox").style.display = "none";
         document.getElementById("qrResultBox").style.display = "none";
         document.getElementById("cancelledByCustomerBox").style.display = "block";
+        setConfirmOrderBtnState(false);
       } catch (err) {
         console.error("Lỗi hủy đơn:", err);
         alert("Không hủy được đơn lúc này. Vui lòng thử lại hoặc báo quầy 0333.955.323.");
@@ -661,11 +680,13 @@
           outBox.style.display = "none";
           cancelBox.style.display = "none";
           qrBox.style.display = "none";
+          setConfirmOrderBtnState(false);
         } else if (st === "het_mon") {
           waitingBox.style.display = "none";
           qrBox.style.display = "none";
           cancelBox.style.display = "none";
           outBox.style.display = "block";
+          setConfirmOrderBtnState(false);
           setTimeout(() => {
             outBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
           }, 100);
@@ -674,6 +695,7 @@
           outBox.style.display = "none";
           qrBox.style.display = "none";
           cancelBox.style.display = "block";
+          setConfirmOrderBtnState(false);
         } else if (st === "cho_thanh_toan" || st === "khach_bao_da_ck" || st === "da_xac_nhan_pha" || st === "hoan_tat") {
           waitingBox.style.display = "none";
           outBox.style.display = "none";
@@ -681,6 +703,7 @@
           document.getElementById("vietQrImage").src = qrUrl;
           document.getElementById("qrInfoText").innerHTML = infoHtml;
           qrBox.style.display = "block";
+          setConfirmOrderBtnState(true);
 
           if (st !== "cho_thanh_toan") {
             hasReportedPaid = true;
@@ -808,8 +831,11 @@
         console.error("Lỗi gửi đơn lên Firestore:", err);
         alert("Không gửi được đơn lên hệ thống. Kiểm tra lại Firestore Database & Rules trên Firebase.");
       } finally {
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = "Gửi đơn để quán kiểm tra món";
+        const qrBoxEl = document.getElementById("qrResultBox");
+        const isQrVisible = qrBoxEl && qrBoxEl.style.display !== "none";
+        if (!isQrVisible) {
+          setConfirmOrderBtnState(false);
+        }
       }
     });
 

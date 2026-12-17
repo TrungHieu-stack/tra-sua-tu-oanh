@@ -23,9 +23,7 @@ const COMPLETED_ORDER_STATUSES = new Set([
 ]);
 
 const PENDING_ORDER_STATUSES = new Set([
-  "cho_xac_nhan",
-  "pending",
-  "waiting"
+  "cho_xac_nhan_mon"
 ]);
 
 let autoCancelTimerId = null;
@@ -107,13 +105,11 @@ function closeOrderModalView() {
   const cartModal = document.getElementById("cartModal");
   if (cartModal) {
     cartModal.classList.remove("show", "open", "active");
-    cartModal.style.display = "none";
   }
 
   document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
     if (backdrop.id === "orderThankYouModal") return;
     backdrop.classList.remove("show", "open", "active");
-    backdrop.style.display = "none";
   });
 
   const waitingBox = document.getElementById("waitingShopBox");
@@ -217,8 +213,8 @@ function showThankYouAfterCompleted(orderData) {
   const customerName =
     orderData && orderData.customerName ? ` ${String(orderData.customerName).trim()}` : "";
   const orderCode =
-    orderData && (orderData.orderCode || orderData.code)
-      ? ` (#${orderData.orderCode || orderData.code})`
+    orderData && (orderData.orderId || orderData.orderCode || orderData.code)
+      ? ` (#${orderData.orderId || orderData.orderCode || orderData.code})`
       : "";
   const message = `Trà Sữa Tú Oanh đã hoàn tất đơn${orderCode}. Chúc${customerName || " bạn"} thưởng thức ngon miệng nhé!`;
 
@@ -272,14 +268,20 @@ function handleAutoCancelledOrder() {
 async function cancelIfOrderExpired(orderId, orderData) {
   if (!orderId || !orderData) return false;
   if (!PENDING_ORDER_STATUSES.has(normalizeStatus(orderData.status))) return false;
-  if (typeof db === "undefined" || !db || typeof db.collection !== "function") return false;
+  const firestoreDb =
+    typeof db !== "undefined" && db && typeof db.collection === "function"
+      ? db
+      : typeof firebase !== "undefined" && firebase.firestore
+        ? firebase.firestore()
+        : null;
+  if (!firestoreDb || typeof firestoreDb.collection !== "function") return false;
 
   const createdMs = getCreatedAtMillis(orderData);
   if (!createdMs) return false;
 
   if (Date.now() - createdMs < AUTO_CANCEL_MS) return false;
 
-  await db.collection("orders").doc(orderId).update({
+  await firestoreDb.collection("orders").doc(orderId).update({
     status: "da_huy_het_han",
     cancelReason: "Quán không phản hồi sau 30 phút",
     autoCancelledAt:
@@ -389,6 +391,8 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
 
   function getOrderModalContainer() {
     return (
+      document.getElementById("cartModalSheet") ||
+      document.querySelector("#cartModal .modal-sheet") ||
       document.getElementById("cartModal") ||
       document.querySelector(".modal-backdrop.show .modal-sheet") ||
       document.querySelector(".modal-sheet")
@@ -397,6 +401,8 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
 
   function findExistingNameInput(container) {
     if (!container) return null;
+    const explicit = container.querySelector("#customerNameInput");
+    if (explicit) return explicit;
     const inputs = Array.from(container.querySelectorAll("input[type='text'], input:not([type])"));
     return (
       inputs.find(
@@ -619,6 +625,20 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     return true;
   }
 
+  function attachDeliveryPayload(data) {
+    const info = collectFulfillmentInfo();
+    return Object.assign({}, data, {
+      orderType: info.orderType,
+      orderTypeLabel: info.orderTypeLabel,
+      customerName:
+        info.orderType === "dat_hang" && info.receiverName
+          ? info.receiverName
+          : data.customerName || "",
+      deliveryAddress: info.orderType === "dat_hang" ? info.address : "",
+      contactPhone: info.orderType === "dat_hang" ? info.phone : ""
+    });
+  }
+
   if (typeof firebase !== "undefined" && firebase.firestore) {
     const colProto =
       firebase.firestore.CollectionReference &&
@@ -627,19 +647,26 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
       const origAdd = colProto.add;
       colProto.add = function (data, ...rest) {
         if ((this.path || "") === "orders" && data && typeof data === "object") {
-          const info = collectFulfillmentInfo();
-          const payload = Object.assign({}, data, {
-            orderType: info.orderType,
-            orderTypeLabel: info.orderTypeLabel,
-            customerName: info.receiverName || data.customerName || "",
-            deliveryAddress: info.orderType === "dat_hang" ? info.address : "",
-            contactPhone: info.orderType === "dat_hang" ? info.phone : ""
-          });
-          return origAdd.call(this, payload, ...rest);
+          return origAdd.call(this, attachDeliveryPayload(data), ...rest);
         }
         return origAdd.call(this, data, ...rest);
       };
       colProto._tuoanhOrderMetaHooked = true;
+    }
+
+    const docProto =
+      firebase.firestore.DocumentReference &&
+      firebase.firestore.DocumentReference.prototype;
+    if (docProto && typeof docProto.set === "function" && !docProto._tuoanhOrderSetHooked) {
+      const origSet = docProto.set;
+      docProto.set = function (data, ...rest) {
+        const path = this.path || "";
+        if (path.startsWith("orders/") && data && typeof data === "object") {
+          return origSet.call(this, attachDeliveryPayload(data), ...rest);
+        }
+        return origSet.call(this, data, ...rest);
+      };
+      docProto._tuoanhOrderSetHooked = true;
     }
   }
 
@@ -647,9 +674,13 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     "click",
     (event) => {
       const btn = event.target.closest("button");
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
       const label = String(btn.textContent || "").toLowerCase();
-      if (label.includes("gửi đơn") || label.includes("đặt đơn")) {
+      const isSubmitBtn =
+        btn.id === "confirmOrderBtn" ||
+        label.includes("gửi đơn để quán kiểm tra") ||
+        label.includes("đặt đơn");
+      if (isSubmitBtn) {
         validateAndAttachDelivery(event);
       }
     },
@@ -675,6 +706,10 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
   const ORIGINAL_TEXT_KEY = "tuoanhOrigBtnText";
 
   function isQrCurrentlyShown() {
+    const qrBox = document.getElementById("qrResultBox");
+    if (qrBox) {
+      return qrBox.style.display !== "none" && qrBox.offsetParent !== null;
+    }
     const text = String(document.body ? document.body.innerText : "");
     return (
       text.includes("Quét mã QR để thanh toán") ||
@@ -683,6 +718,8 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
   }
 
   function findSubmitBtn() {
+    const explicit = document.getElementById("confirmOrderBtn");
+    if (explicit) return explicit;
     const buttons = Array.from(document.querySelectorAll("button"));
     return buttons.find((btn) => {
       if (btn.id === "tuoanhThankCloseBtn") return false;
@@ -708,7 +745,7 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
       btn.disabled = true;
       btn.style.opacity = "0.85";
       btn.style.cursor = "default";
-    } else {
+    } else if (btn.textContent.trim() === "Đã gửi đơn và chờ thanh toán") {
       btn.textContent = btn.dataset[ORIGINAL_TEXT_KEY];
       btn.disabled = false;
       btn.style.opacity = "";
@@ -720,8 +757,6 @@ function handleOrderSnapshotUpdate(orderId, orderData) {
     setTimeout(updateSubmitButtonState, 80);
     setTimeout(updateSubmitButtonState, 400);
   });
-
-  setInterval(updateSubmitButtonState, 1500);
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", updateSubmitButtonState);
